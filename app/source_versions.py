@@ -5,10 +5,13 @@ from pathlib import Path
 import re
 import sqlite3
 
-PARSER_VERSION = 'original-year-v1'
-DOCUMENT_NUMBER = re.compile(r'(?:南晓院|晓院)[\u4e00-\u9fff]{0,8}[〔\[【（(](20\d{2})[〕\]】）)]\d{1,4}号')
+from .config import SCHOOL, DOCUMENT_PREFIXES
+
+PARSER_VERSION = 'original-year-v2'
+_PREFIXES = '|'.join(re.escape(value) for value in DOCUMENT_PREFIXES) or re.escape(SCHOOL)
+DOCUMENT_NUMBER = re.compile(rf'(?:{_PREFIXES})[\u4e00-\u9fff]{{0,8}}[〔\[【（(](20\d{{2}})[〕\]】）)]\d{{1,4}}号')
 DATE = re.compile(r'(?<!\d)(20\d{2})年(\d{1,2})月(\d{1,2})日')
-SIGNATURE = re.compile(r'南京晓庄学院(?:[\u4e00-\u9fff]{0,12})?(20\d{2})年(\d{1,2})月(\d{1,2})日(?:印发)?$')
+SIGNATURE = re.compile(rf'{re.escape(SCHOOL)}(?:[\u4e00-\u9fff]{{0,12}})?(20\d{{2}})年(\d{{1,2}})月(\d{{1,2}})日(?:印发)?$')
 
 
 def normalize(text):

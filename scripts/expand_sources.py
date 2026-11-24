@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -8,18 +9,14 @@ from app.config import ROOT
 from app.ingest import ingest_url, parse, uid, extract_candidates
 from app.model import embeddings
 
-SOURCES = [
-    ('https://pe.njxzc.edu.cn/2f/6a/c1595a143210/page.htm','notice'),
-    ('https://ste.njxzc.edu.cn/2e/e0/c481a143072/pagem.htm','notice'),
-    ('https://jwc.njxzc.edu.cn/2c/92/c9179a142482/pagem.htm','notice'),
-    ('https://jwc.njxzc.edu.cn/34/82/c9184a144514/page.htm','policy'),
-    ('https://jwc.njxzc.edu.cn/_upload/article/files/53/74/a4ff13d042eea6ddfedf895ee32c/92e95459-9ff1-4a40-8a6d-0a28c2e6b8db.pdf','catalog'),
-]
+# One-off migration input. Configure a JSON array of [url, kind] pairs.
+SOURCES = json.loads(os.environ.get('CAMPUS_EXPAND_SOURCES', '[]'))
+REPAIR_URL = os.environ.get('CAMPUS_REPAIR_SOURCE_URL', '').strip()
 init_db()
 results=[]
 with Session() as s:
     # 修复首份通知内联span切段；只重建未审核候选，保留原始文件和文档ID。
-    first=s.scalar(select(Document).where(Document.source_url=='https://ie.njxzc.edu.cn/2d/7b/c8743a142715/page.htm'))
+    first=s.scalar(select(Document).where(Document.source_url==REPAIR_URL)) if REPAIR_URL else None
     comp=s.scalar(select(Competition).where(Competition.document_id==first.id)) if first else None
     if first and first.status=='pending_review' and comp and not s.scalar(select(func.count(Candidate.id)).where(Candidate.competition_id==comp.id,Candidate.status!='pending')):
         s.execute(delete(Candidate).where(Candidate.competition_id==comp.id))

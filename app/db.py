@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
-from sqlalchemy import create_engine, String, Text, Integer, ForeignKey, JSON, event
+from sqlalchemy import create_engine, String, Text, Integer, ForeignKey, JSON, event, update
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
-from .config import DATABASE_URL
+from .config import DATABASE_URL, SCHOOL
 
 def timestamp():
     return datetime.now(timezone.utc).isoformat()
@@ -57,7 +57,7 @@ class Competition(Base):
     year: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     track: Mapped[str | None] = mapped_column(Text, nullable=True)
     phase: Mapped[str | None] = mapped_column(Text, nullable=True)
-    school: Mapped[str] = mapped_column(Text, default='南京晓庄学院')
+    school: Mapped[str] = mapped_column(Text, default=SCHOOL)
     document_id: Mapped[str] = mapped_column(ForeignKey('documents.id'), index=True)
     fields: Mapped[dict] = mapped_column(JSON, default=dict)
     review_status: Mapped[str] = mapped_column(String(32), default='pending_review')
@@ -90,3 +90,11 @@ class Feedback(Base):
 
 def init_db():
     Base.metadata.create_all(engine)
+    # Uploaded documents no longer wait for a separate publication review.
+    with Session() as session:
+        session.execute(update(Document).where(
+            Document.status.in_(('pending_review', 'partial_parse', 'withdrawn'))
+        ).values(status='published'))
+        session.execute(update(Competition).where(Competition.review_status != 'confirmed')
+                        .values(review_status='confirmed'))
+        session.commit()

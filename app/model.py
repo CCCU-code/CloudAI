@@ -1,12 +1,54 @@
 import threading
 import json
+import os
 import httpx
-from .config import OLLAMA, CHAT_MODEL, EMBED_MODEL
+from .config import OLLAMA, CHAT_MODEL, EMBED_MODEL, LLM_API_BASE, LLM_API_KEY, LLM_MODEL, LLM_TIMEOUT
 from .model_gate import inference_gate, ModelBusy
 
 MODEL_LOCK = threading.Lock()
 CHAT_CONTEXT = 4096
 CHAT_OUTPUT = 1100
+MODEL_TIMEOUT = float(os.environ.get('CAMPUS_MODEL_TIMEOUT', '300'))
+CHAT_KEEP_ALIVE = os.environ.get('CAMPUS_CHAT_KEEP_ALIVE', '30m')
+REMOTE_CHAT_ENABLED = bool(LLM_API_KEY)
+
+def chat_backend():
+    return 'deepseek' if REMOTE_CHAT_ENABLED else 'ollama'
+
+def _generate_remote(messages, response_schema=None):
+    import time
+    started = time.perf_counter()
+    payload = {
+        'model': LLM_MODEL,
+        'messages': messages,
+        'stream': False,
+        'temperature': 0,
+        'max_tokens': CHAT_OUTPUT,
+    }
+    if response_schema is not None:
+        payload['response_format'] = {'type': 'json_object'}
+    with httpx.Client(timeout=LLM_TIMEOUT, trust_env=True) as client:
+        response = client.post(
+            LLM_API_BASE + '/chat/completions',
+            headers={'Authorization': 'Bearer ' + LLM_API_KEY, 'Content-Type': 'application/json'},
+            json=payload,
+        )
+        response.raise_for_status()
+        data = response.json()
+    choice = (data.get('choices') or [{}])[0]
+    message = choice.get('message') or {}
+    usage = data.get('usage') or {}
+    elapsed = time.perf_counter() - started
+    return {
+        'message': {'content': message.get('content') or ''},
+        'model': data.get('model') or LLM_MODEL,
+        'done_reason': choice.get('finish_reason') or 'stop',
+        'prompt_eval_count': usage.get('prompt_tokens', 0),
+        'eval_count': usage.get('completion_tokens', 0),
+        'total_duration': int(elapsed * 1e9),
+        'load_duration': 0,
+        'remote': True,
+    }
 
 
 class ModelContextLimit(ValueError):
@@ -48,7 +90,7 @@ def embeddings(texts):
         raise ModelBusy('model_thread_busy')
     try:
         with inference_gate(OLLAMA, workload='embedding', timeout=2) as call:
-            with httpx.Client(timeout=120, trust_env=False) as client:
+            with httpx.Client(timeout=MODEL_TIMEOUT, trust_env=False) as client:
                 try:
                     response = client.post(OLLAMA + '/api/embed', json={
                         'model': EMBED_MODEL, 'input': texts, 'truncate': False,
@@ -69,15 +111,17 @@ def embeddings(texts):
 
 def generate(messages, *, response_schema=None):
     check_chat_input(messages,response_schema)
+    if REMOTE_CHAT_ENABLED:
+        return _generate_remote(messages, response_schema)
     if not MODEL_LOCK.acquire(timeout=2):
         raise ModelBusy('model_thread_busy')
     try:
         with inference_gate(OLLAMA, workload='chat', timeout=2) as call:
-            with httpx.Client(timeout=120, trust_env=False) as client:
+            with httpx.Client(timeout=MODEL_TIMEOUT, trust_env=False) as client:
                 try:
                     response = client.post(OLLAMA + '/api/chat', json={
                         'model': CHAT_MODEL, 'messages': messages, 'think': False,
-                        'stream': False, 'format': 'json' if response_schema is None else response_schema, 'keep_alive': '5m',
+                        'stream': False, 'format': 'json' if response_schema is None else response_schema, 'keep_alive': CHAT_KEEP_ALIVE,
                         'options': {'num_ctx': CHAT_CONTEXT, 'num_predict': CHAT_OUTPUT, 'temperature': 0},
                     })
                 except (httpx.ConnectError, httpx.ConnectTimeout):

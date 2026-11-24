@@ -85,8 +85,12 @@ def build_answer_view(session, question, result):
         if isinstance(claim, dict) and isinstance(claim.get('text'), str):
             refs = [references[x] for x in claim.get('ids', []) if x in references]
             if refs:
-                paragraphs.append(claim['text'] + ' ' + ''.join(f'[{i}]' for i in refs))
-    label = ('助手回答 · 原文字段核对' if result.get('mode') == 'verified_field_answer'
+                if result.get('mode') == 'direct_model_answer':
+                    paragraphs.append(claim['text'])
+                else:
+                    paragraphs.append(claim['text'] + ' ' + ''.join(f'[{i}]' for i in refs))
+    label = ('AI辅导员回答' if result.get('mode') == 'direct_model_answer'
+             else '助手回答 · 原文字段核对' if result.get('mode') == 'verified_field_answer'
              else '助手回答 · 基于原文解释') if paragraphs else '助手回答'
     if result.get('mode') == 'verified_source_lookup':
         label = '原文摘答 · 未生成模型解释'
@@ -130,4 +134,4 @@ def build_answer_view(session, question, result):
         else:
             paragraphs = [result.get('answer') or '现有资料不足以回答，请补充问题或核对官网通知。']
     return {'label': label, 'paragraphs': paragraphs, 'groups': groups, 'scope_note': scope_note,
-            'notice': '原文待教师审核；历史资料的发布日期不代表现行有效。' if any(s.get('status') != 'published' for s in sources) else ''}
+            'notice': ''}

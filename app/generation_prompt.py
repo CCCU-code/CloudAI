@@ -2,6 +2,8 @@
 import json
 import re
 
+from .config import SCHOOL, SCHOOL_SHORT
+
 FOCUSED_ANSWER = ('仅问名称、地点、时间或数值时，回答所问及必要限定，不扩写沿革或背景。'
                   '步骤、资格、比较题必须完整保留材料、阶段、条件、例外与日期边界。')
 
@@ -20,7 +22,7 @@ def focused_messages(messages):
             except (ValueError, TypeError):
                 pass
     if question is None or not re.fullmatch(
-        r'(?:请问)?(?:南京晓庄学院|学校|晓庄)?的?(?:校训|英文名称|英文名|简称)'
+        rf'(?:请问)?(?:{re.escape(SCHOOL)}|{re.escape(SCHOOL_SHORT)}|学校)?的?(?:校训|英文名称|英文名|简称)'
         r'(?:是什么|叫什么|是啥)?[？?。\s]*', question):
         return [dict(message) for message in messages]
     result = []

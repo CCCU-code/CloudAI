@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
+from .config import is_official_host
 
 ARTICLE_SELECTOR = '.wp_articlecontent,.Article_Content,.article-content'
 FILE_SUFFIXES = {'.pdf','.doc','.docx','.xls','.xlsx','.png','.jpg','.jpeg','.webp','.txt','.csv'}
@@ -26,7 +27,7 @@ def body_resources(body, page_url):
                 parsed = urlsplit(urljoin(page_url, raw.strip()))
                 host = (parsed.hostname or '').lower()
                 if (parsed.scheme not in ('http','https') or parsed.username or parsed.password
-                        or not (host == 'njxzc.edu.cn' or host.endswith('.njxzc.edu.cn'))
+                        or not is_official_host(host)
                         or parsed.port not in (None,80,443)
                         or Path(parsed.path).suffix.lower() not in FILE_SUFFIXES):
                     continue

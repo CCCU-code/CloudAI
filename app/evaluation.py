@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 
+from .config import SCHOOL
+
 
 def normalize(value):
     return re.sub(r'\s+', '', value).casefold()
@@ -144,7 +146,7 @@ def verified_window_evidence(hits, current_chunks, *, complete_chunks=None):
                     if (b!=(a[0]+1,1) or not actual_positions or max(actual_positions)!=(a[1],1)
                             or not 20<=len(left)<=200 or not 12<=len(right)<=200
                             or END.search(left) or NEW_RULE.match(right)
-                            or re.match(r'^(?:附件|目录|南京晓庄学院|第\s*\d+\s*页)',right)):
+                            or re.match(rf'^(?:附件|目录|{re.escape(SCHOOL)}|第\s*\d+\s*页)',right)):
                         raise ValueError('unproven cross-page window boundary')
                 if boundaries!=1:
                     raise ValueError('invalid cross-page window order')

@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from .db import Candidate, Document
 from .source_scope import eligibility
+from .config import is_official_host
 
 
 def original_notice_sources(session, pairs):
@@ -16,7 +17,7 @@ def original_notice_sources(session, pairs):
         url = urlsplit(doc.source_url or '')
         host = url.hostname or ''
         if (url.scheme not in {'http', 'https'} or url.netloc != host
-                or not host.endswith('.njxzc.edu.cn')
+                or not is_official_host(host)
                 or not re.fullmatch(r'[a-f0-9]{64}', doc.sha256 or '')
                 or doc.mime != '.html' or doc.parent_id is not None
                 or doc.supersedes or doc.version != 1

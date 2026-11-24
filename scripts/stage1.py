@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import time
 import subprocess
@@ -11,10 +12,14 @@ from app.rag import answer
 from app.model import embeddings
 from sqlalchemy import select
 
+STAGE1_URL = os.environ.get('CAMPUS_STAGE1_URL', '').strip()
+if not STAGE1_URL:
+    raise SystemExit('Set CAMPUS_STAGE1_URL to one authorized official source URL.')
+
 init_db()
 with Session() as s:
     start = time.perf_counter()
-    doc, duplicate = ingest_url(s,'https://ie.njxzc.edu.cn/2d/7b/c8743a142715/page.htm')
+    doc, duplicate = ingest_url(s, STAGE1_URL)
     chunks = s.scalars(select(Chunk).where(Chunk.document_id == doc.id)).all()
     result = answer(s,'2026年五一数学建模竞赛我校报名截止时间是什么？',year=2026,at='2026-10-09T13:50:00+08:00')
     report = {'document_id':doc.id,'source':doc.source_url,'title':doc.title,'sha256':doc.sha256,'status':doc.status,'chunks':len(chunks),'indexed':sum(bool(c.vector) for c in chunks),'embedding_dimension':len(next((c.vector for c in chunks if c.vector),[])),'duplicate':duplicate,'answer':result,'total_seconds':round(time.perf_counter()-start,3)}

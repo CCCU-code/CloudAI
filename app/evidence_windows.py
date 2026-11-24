@@ -1,6 +1,8 @@
 """Bounded PDF continuity and OCR context; citations remain immutable chunks."""
 import re
 
+from .config import SCHOOL
+
 LOCATION=re.compile(r'^第 (\d+) 页 / 段落 (\d+) / 字符 (\d+)$')
 NEW_RULE=re.compile(r'^(?:第[一二三四五六七八九十百0-9]+[条章]|[（(][一二三四五六七八九十0-9]+[）)]|[一二三四五六七八九十百]{1,4}[、．.]|\d+[.．、]|\d{1,2}月\d{1,2}日)')
 SCHEDULE_ROW=re.compile(r'^(?:[一二三四五六七八九十百]{1,4}\s*\d{1,2}月\d{1,2}日|'
@@ -119,7 +121,7 @@ def pdf_windows(rows, *, complete_documents=()):
                 or end[1]!=1 or start[:2]!=(1,1) or not 20<=len(left.text.strip())<=200
                 or not 12<=len(right.text.strip())<=200 or END.search(left.text.strip())
                 or NEW_RULE.match(right.text.strip()) or SCHEDULE_ROW.match(right.text.strip())
-                or re.match(r'^(?:附件|目录|南京晓庄学院|第\s*\d+\s*页)',right.text.strip())):
+                or re.match(rf'^(?:附件|目录|{re.escape(SCHOOL)}|第\s*\d+\s*页)',right.text.strip())):
             continue
         tail = lookup.get(left.id,(left,))
         head = lookup.get(right.id,(right,))

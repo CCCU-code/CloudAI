@@ -2,6 +2,7 @@
 import re
 from sqlalchemy import select,or_
 from .db import Chunk
+from .config import SCHOOL, SCHOOL_SHORT
 
 DATE_QUESTION=re.compile(r'哪一天|哪天|几号|几月|何日|何时|什么时候|什么时间|日期|时间')
 CALENDAR_DATE=re.compile(r'\d{1,2}月\d{1,2}日|20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}')
@@ -32,7 +33,7 @@ def event_phrases(question):
     if not DATE_QUESTION.search(question) or re.search(r'不是|并非|不问|排除|不要|而非',question):
         return []
     value=re.sub(r'20\d{2}\s*(?:年|届)?',' ',question)
-    value=re.sub(r'南京晓庄学院|请问|告诉我|学校|哪一天|什么时候|什么时间|安排|举办|举行|召开|完成|日期|时间|何时|何日|哪天|几号|几月|最晚|应当|应该|在哪|应|的|是|与|和',' ',value)
+    value=re.sub(rf'(?:{re.escape(SCHOOL)}|{re.escape(SCHOOL_SHORT)}|请问|告诉我|学校|哪一天|什么时候|什么时间|安排|举办|举行|召开|完成|日期|时间|何时|何日|哪天|几号|几月|最晚|应当|应该|在哪|应|的|是|与|和)',' ',value)
     # Keep actual literal nouns, not invented aliases or values from an answer.
     return list(dict.fromkeys(p for p in re.findall(r'[\u4e00-\u9fff]{4,32}',value) if 4<=len(p)<=16))[:3]
 

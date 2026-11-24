@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from .db import Candidate, Chunk
+from .config import is_official_host
 
 
 def exact_notice_copies(session, pairs):
@@ -16,7 +17,7 @@ def exact_notice_copies(session, pairs):
         url = urlsplit(doc.source_url or '')
         host = url.hostname or ''
         if (url.scheme not in {'http', 'https'} or url.username or url.password
-                or url.netloc != host or not host.endswith('.njxzc.edu.cn')
+                or url.netloc != host or not is_official_host(host)
                 or doc.visibility != 'public' or doc.status != 'pending_review'
                 or comp.review_status != 'pending_review' or comp.fields
                 or comp.last_verified or doc.parent_id is not None

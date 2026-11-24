@@ -5,11 +5,11 @@ from urllib.parse import urljoin,urlsplit
 from bs4 import BeautifulSoup
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from app.ingest import fetch,ingest_bytes
-from app.config import ROOT,DATA
+from app.config import ROOT,DATA,SCHOOL,OFFICIAL_HOME,is_official_host
 from app.db import Session,init_db,timestamp
 
 parser=argparse.ArgumentParser()
-parser.add_argument('--start',default='https://www.njxzc.edu.cn/main.htm')
+parser.add_argument('--start',default=OFFICIAL_HOME)
 parser.add_argument('--max-pages',type=int,default=24)
 parser.add_argument('--depth',type=int,default=3)
 args=parser.parse_args()
@@ -48,7 +48,7 @@ with Session() as session:
                     href=urljoin(final,a['href']).split('#')[0]
                     text=a.get_text(' ',strip=True) or a.get('title','')
                     p=urlsplit(href);host=p.hostname or ''
-                    if not (host=='njxzc.edu.cn' or host.endswith('.njxzc.edu.cn')):continue
+                    if not is_official_host(host):continue
                     if p.scheme not in ('http','https') or re.search('login|admin|auth|logout',href,re.I):continue
                     if p.path and not re.search(r'(?:\.htm[l]?|\.psp|/)$',p.path):continue
                     if priority(text,href)>0 and href not in seen:

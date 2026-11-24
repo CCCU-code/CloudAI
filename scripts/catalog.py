@@ -4,7 +4,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import pdfplumber,pypdfium2
 from sqlalchemy import select,func
 from app.db import Session,Document,Chunk,Competition,Candidate,Audit
-from app.config import DATA,ROOT
+from app.config import DATA,ROOT,SCHOOL
 from app.ingest import uid
 logging.getLogger('pdfminer').setLevel(logging.ERROR)
 
@@ -22,7 +22,7 @@ with Session() as session:
                     values=[re.sub(r'\s+','',v or '') for v in row]
                     if len(values)!=4:continue
                     number,name,organizer,category=values
-                    if '2026年南京晓庄学院' in number:
+                    if '2026年'+SCHOOL in number:
                         doc.title=number
                     if not number.isdigit() or not name:continue
                     location=f'第{page_index}页 / 表{table_index} / 行{row_index}'

@@ -5,7 +5,7 @@
     const turn = document.createElement('article');
     turn.className = 'chat-turn ' + (user ? 'chat-turn-user' : 'chat-turn-assistant');
     const label = document.createElement('div');
-    label.className = 'chat-role'; label.textContent = user ? '你' : '晓庄助手';
+    label.className = 'chat-role'; label.textContent = user ? '你' : (document.querySelector('meta[name="assistant-name"]')?.content || 'AI 辅导员');
     turn.setAttribute('aria-label', label.textContent);
     const box = document.createElement('div');
     box.className = 'chat-message' + (user ? ' user' : ''); box.textContent = text;

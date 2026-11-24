@@ -13,6 +13,7 @@
 | 官网通知分散、附件格式不一致 | 公开站点归档、附件关联、PDF / Word / 表格解析与本地 OCR | [`school_archive.py`](app/school_archive.py)、[`ingest.py`](app/ingest.py) |
 | 相似政策跨年度混用 | 年份、学期、版本及文档身份约束；区分发布日与适用年度 | [`semester.py`](app/semester.py)、[`source_versions.py`](app/source_versions.py) |
 | 模型回答缺少可复核依据 | 原文证据窗口、选证核验、出处定位与版本提示 | [`evidence_windows.py`](app/evidence_windows.py)、[`model_evidence.py`](app/model_evidence.py) |
+| 同义表达、简称导致召回下降 | 规则召回、BM25 关键词召回、向量语义召回并行，RRF 融合后由模型重排打分 | [`campus_search.py`](app/campus_search.py)、[`bm25_index.py`](app/bm25_index.py)、[`reranker.py`](app/reranker.py) |
 | 追问丢失事项或条件 | 有界多轮语境、话题切换、年份与条件继承 | [`conversation.py`](app/conversation.py)、[`campus_qa.py`](app/campus_qa.py) |
 | 候选字段被误当正式政策 | Human-in-the-loop：字段核对、待核实状态、审核发布与撤回 | [`main.py`](app/main.py)、[`model.py`](app/model.py) |
 | 重复通知与中断处理 | 重复通知归并、来源关系保留、解析诊断与恢复工具 | [`duplicate_notices.py`](app/duplicate_notices.py)、[`parse_diagnostics.py`](app/parse_diagnostics.py) |
@@ -23,9 +24,9 @@
 flowchart LR
     A[官网公开页面与附件] --> B[采集归档与格式解析]
     B --> C[文档 / 切片 / 版本 / 来源关系]
-    C --> D[范围过滤与证据检索]
+    C --> D[范围过滤与混合召回]
     Q[用户问题与多轮语境] --> D
-    D --> E[规则校验与本地模型调用]
+    D --> E[RRF 融合、模型重排与规则校验]
     E --> F[回答 / 原文片段 / 来源链接]
     C --> G[教师字段审核与发布]
     G --> D
@@ -33,7 +34,7 @@ flowchart LR
 
 - **API 与应用层：** FastAPI 提供问答、资料筛选、解析和管理入口；SQLAlchemy 管理文档、切片、赛事与审核状态。展示副本默认 SQLite，开发环境也实际使用过 PostgreSQL。
 - **知识处理层：** 保留页面与附件的父子关系、内容位置、日期及版本；PDF 表格与 OCR 采用专门解析逻辑，避免只以扁平文本解释结构化资料。
-- **检索与生成层：** 关键词、标题权重、文档范围及年度过滤共同参与召回；受限赛事范围可结合已有向量。全库语义索引属于可选试验能力，`CAMPUS_SEMANTIC_SEARCH` 默认关闭，不能据此宣称全库已完成向量化。
+- **检索与生成层：** 规则检索、BM25/FTS5 关键词检索和向量语义检索并行召回，经 RRF 融合后由重排模型按“直接回答程度”重新打分。BM25 索引只保存分词派生数据，正式证据仍从业务库重新读取并校验正文哈希；向量索引通过 `CAMPUS_SEMANTIC_SEARCH` 启用。任一路径不可用时独立降级，不会让整次检索失效。
 - **证据治理层：** 通过 Evidence Grounding（证据约束）、Provenance（来源追踪）与 Temporal Scoping（时间范围限定），处理无依据补全、旧政策误用和来源失效问题。多轮历史只帮助理解问题，不作为政策证据。
 - **联网补充：** 公开搜索与官方目录发现并行处理，读取匹配事项的官方正文；有界 TTL 缓存与同键并发合并减少重复访问，返回前仍检查资料公开状态和来源关系。
 
@@ -50,6 +51,29 @@ flowchart LR
 
 Dify / Docker 属于原开发环境已有集成实践；本仓库不打包 Dify 全栈、生产数据或个人网关配置。公网入口连接本机应用，模型和业务库仍依赖电脑在线。
 
+## 学校身份与公众号接入配置
+
+学校名称、简称、AI 辅导员名称和官网域名不再写死在业务代码中，可通过环境变量替换：
+
+| 环境变量 | 默认值 | 作用 |
+|---|---|---|
+| `CAMPUS_SCHOOL_NAME` | `广东金融学院` | 页面、提示词和来源说明中的学校全称 |
+| `CAMPUS_SCHOOL_SHORT_NAME` | `广金` | 页面品牌和简称 |
+| `CAMPUS_ASSISTANT_NAME` | `广金 AI 辅导员` | AI 辅导员展示名称 |
+| `CAMPUS_OFFICIAL_DOMAIN` | `gduf.edu.cn` | 允许导入和联网核验的主域名 |
+| `CAMPUS_OFFICIAL_HOME` | `https://www.gduf.edu.cn/` | 官网采集入口 |
+| `CAMPUS_ALLOWED_HOSTS` | `127.0.0.1,localhost,host.docker.internal,testserver` | Web 服务允许的 Host，公众号域名上线时必须加入 |
+| `CAMPUS_ALLOWED_ORIGINS` | `http://127.0.0.1:8008,http://localhost:8008` | 允许写入请求的浏览器来源 |
+
+例如，公众号后端域名是 `ai.example.edu.cn` 时，部署环境至少应配置：
+
+```text
+CAMPUS_ALLOWED_HOSTS=ai.example.edu.cn,127.0.0.1,localhost
+CAMPUS_ALLOWED_ORIGINS=https://ai.example.edu.cn
+```
+
+注意：公众号网页或服务端调用 API 只解决接入层问题，不等于已经具备公众号消息验签、用户身份绑定、会话隔离和审计能力。正式上线前仍需完成这些能力。
+
 ## 本地运行
 
 以下命令为 **Windows PowerShell**，在项目根目录执行。开发环境使用 Python 3.12；需可用的 Ollama 及相应模型资源。
@@ -59,10 +83,13 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ollama pull qwen3:8b
+python scripts/index_bm25.py
+ollama pull qwen3-embedding:0.6b
+python scripts/index_school_knowledge.py --limit 2000 --batch-size 4
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8008
 ```
 
-打开 `http://127.0.0.1:8008`。首次启动为空库，需自行导入公开资料；管理端随机口令首次生成于 `.secrets/admin-password.txt`，仅在本机读取。受限语义检索需另行准备 `qwen3-embedding:0.6b` 及对应索引。
+打开 `http://127.0.0.1:8008`。首次启动为空库，需自行导入公开资料；管理端随机口令首次生成于 `.secrets/admin-password.txt`，仅在本机读取。导入资料后应执行 `python scripts/index_bm25.py` 重建 BM25 索引。向量语义检索需准备 `qwen3-embedding:0.6b` 并反复运行 `index_school_knowledge.py`，直到报告显示全部任务完成；未完成的部分会明确提示覆盖范围，不能宣称全库已完成向量化。
 
 | 环境变量 | 作用 |
 |---|---|
@@ -70,7 +97,12 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8008
 | `DATABASE_URL` | SQLAlchemy 数据库连接，未配置时使用本地 SQLite |
 | `OLLAMA_URL` | Ollama 服务地址，默认本机 11434 |
 | `CHAT_MODEL` / `EMBED_MODEL` | 生成模型与嵌入模型名称 |
-| `CAMPUS_SEMANTIC_SEARCH` | 全库语义索引试验开关，默认 `0` |
+| `CAMPUS_BM25_SEARCH` | BM25 关键词召回开关，默认 `1`；索引未构建时回退规则检索 |
+| `CAMPUS_SEMANTIC_SEARCH` | 向量语义召回开关，默认 `1`；索引未完成时回退 BM25/规则检索 |
+| `CAMPUS_RERANK_ENABLED` | 模型重排开关，默认 `1`；模型不可用时自动回退 RRF 排序 |
+| `CAMPUS_RERANK_API_BASE` / `CAMPUS_RERANK_MODEL` | 可选独立重排服务；不配置时使用当前对话模型做有界打分 |
+| `CAMPUS_RERANK_WEIGHT` | 重排分数融合权重，默认 `0.7` |
+| `CAMPUS_RERANK_MIN_SCORE` | 相关性最低阈值，默认 `0.1`；全低分时返回资料不足 |
 
 ## 验证、数据范围与项目状态
 

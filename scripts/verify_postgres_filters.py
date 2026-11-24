@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
+from app.config import SCHOOL
 from app.tools import search_competitions
 from scripts.postgres_backup import runtime_url
 
@@ -14,7 +15,7 @@ cutover = json.loads((ROOT / 'reports/postgres-cutover.json').read_text(encoding
 sqlite = create_engine('sqlite:///' + (Path(cutover['fresh_sqlite_backup']) / 'campus.db').as_posix())
 postgres = create_engine(runtime_url())
 cases = [{}, {'q': '数学'}, {'q': "%' OR 1=1--"}, {'year': 2026}, {'year': 2025},
-         {'track': '就业赛道'}, {'phase': '校赛'}, {'school': '南京晓庄学院'},
+         {'track': '就业赛道'}, {'phase': '校赛'}, {'school': SCHOOL},
          {'college': '信息工程学院'}, {'major': '计算机科学与技术'}, {'education': '本科'},
          {'grade': '2024'}, {'team_size': 3}, {'recognition': 'A类'}, {'verified': True},
          {'registration': 'open'}, {'registration': 'closed'}, {'registration': 'unknown'},

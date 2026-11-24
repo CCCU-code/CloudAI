@@ -4,7 +4,7 @@ import json
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.config import DATA, ROOT
+from app.config import DATA, ROOT, SCHOOL, OFFICIAL_HOME
 from app.school_archive import SchoolArchive
 
 def main():
@@ -32,8 +32,8 @@ def main():
             p.error('Cohort pass cannot refresh/retry states.')
         cohort_urls = target_urls(cohort)
     with SchoolArchive(DATA / 'school-archive', robots_ttl_hours=args.robots_ttl_hours) as archive:
-        for seed in args.seed or ['https://www.njxzc.edu.cn/main.htm']:
-            archive.enqueue(seed, '南京晓庄学院官网入口')
+        for seed in args.seed or [OFFICIAL_HOME]:
+            archive.enqueue(seed, f'{SCHOOL}官网入口')
         try:
             result = archive.run(args.max_requests, max(.7, args.delay), args.retry_failed,
                                  refresh_after_hours=args.refresh_after_hours, retry_deferred=args.retry_deferred,

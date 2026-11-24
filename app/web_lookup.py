@@ -17,8 +17,9 @@ from .web_cache import cached
 from .answer_relevance import FIELDS, requested_field, relevance_issues, reject_irrelevant_answer
 from .qa_date_guard import (exam_date_intent, source_matches_date,
                             answer_date_issues, reject_date_answer, render_exam_dates)
+from .config import SCHOOL, SCHOOL_SHORT, OFFICIAL_DOMAIN, WEB_SEEDS, is_official_host
 
-DOMAINS = ('njxzc.edu.cn', 'neea.edu.cn', 'neea.cn', 'cltt.org', 'jseea.cn', 'due.xjtu.edu.cn')
+DOMAINS = (OFFICIAL_DOMAIN, 'neea.edu.cn', 'neea.cn', 'cltt.org', 'jseea.cn', 'due.xjtu.edu.cn')
 _search_retry_after = 0.0
 
 
@@ -144,9 +145,9 @@ def public_query(question):
     qualifiers = re.findall(r'春季|秋季|上半年|下半年|报名|考试|笔试|口试|口语|日期|时间|要求|条件|材料|流程|成绩|准考证|费用|利率|政策|办理|申请', question)
     personal = bool(re.search(r'我|姓名|学号|身份证|手机|电话|邮箱|密码|口令', question))
     school = None if personal else re.search(r'([\u4e00-\u9fff]{2,14}(?:大学|学院))', question)
-    scope = school[1] if school else '南京晓庄学院' if topics and not personal and (not named or topic == '答辩') else ''
-    if topic == '答辩' and scope and '大学' not in scope and scope != '南京晓庄学院':
-        scope = '南京晓庄学院 ' + scope
+    scope = school[1] if school else SCHOOL if topics and not personal and (not named or topic == '答辩') else ''
+    if topic == '答辩' and scope and '大学' not in scope and scope != SCHOOL:
+        scope = SCHOOL + ' ' + scope
     fresh = ['最新'] if '最新' in question else []
     if topic == '答辩' and re.search(r'毕业|论文|学位', question):
         qualifiers.insert(0, '毕业论文')
@@ -155,7 +156,7 @@ def public_query(question):
 
 
 def discover(topic, query):
-    seeds = ['https://jwc.njxzc.edu.cn/']
+    seeds = list(WEB_SEEDS)
     if topic == '传智杯':
         seeds.append('https://www.boxuegu.com/match/')
     if '四、六级' in topic:
@@ -181,7 +182,7 @@ def discover(topic, query):
         directories = list(pool.map(links, seeds))
         urls, warning = search.result()
     candidates = list(dict.fromkeys(([seeds[-1]] if topic == '传智杯' else []) + [u for row in directories for u in row] + urls))
-    candidates.sort(key=lambda u: (not official_url(u), not urlparse(u).hostname.endswith('njxzc.edu.cn')))
+    candidates.sort(key=lambda u: (not official_url(u), not is_official_host(urlparse(u).hostname)))
     return candidates[:10], warning
 
 
@@ -191,7 +192,7 @@ def extract_source(url, question, topic, now=None):
             return None
         final, soup = fetch_page(url)
         # A different university's defense calendar cannot answer our students.
-        if topic == '答辩' and not re.search(r'(?:大学|学院)', question) and not urlparse(final).hostname.endswith('njxzc.edu.cn'):
+        if topic == '答辩' and not re.search(r'(?:大学|学院)', question) and not is_official_host(urlparse(final).hostname):
             return None
         topic_pattern = '四级|六级|四、六级|四六级|CET' if '四、六级' in topic else re.escape(topic)
         headings = [node for node in soup.select('h1, h2, h3, title') if node.get_text(' ', strip=True)]
@@ -268,7 +269,7 @@ def extract_source(url, question, topic, now=None):
                                  and (len(paragraphs[i]) >= 25 or (field and len(paragraphs[i]) >= 6
                                       and re.search(r'[。；：:]|\d', paragraphs[i])))
                                  and re.search(terms, paragraphs[i])), ''),
-                'national': not urlparse(final).hostname.endswith('njxzc.edu.cn')}
+                'national': not is_official_host(urlparse(final).hostname)}
         return source if not date_intent or source_matches_date(source, date_intent) else None
     except (httpx.HTTPError, OSError, ValueError, TimeoutError):
         return None
@@ -367,7 +368,7 @@ def supplement(session, question, result, enabled=True, now=None):
     if not paragraphs:
         paragraphs = ['找到官方相关通知，暂不能摘出可靠的简短结论，请展开原文核对。']
     if any(s['national'] for s in sources):
-        paragraphs.append('校外机构或其他高校的资料不等于晓庄校内安排；校内截止时间和资格仍须核对学校对应通知。')
+        paragraphs.append(f'校外机构或其他高校的资料不等于{SCHOOL_SHORT}校内安排；校内截止时间和资格仍须核对学校对应通知。')
     if verify_latest:
         paragraphs.append('以上为本次查到的公开资料，不保证全网最新；不同来源的赛道、校内安排及日期精度不可混为一个截止日期。')
     groups = [{'title': s['title'], 'url': s['url'], 'attachments': [],

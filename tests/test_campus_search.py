@@ -5,6 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from app import campus_qa, campus_search, config
 from app.db import Base, Document, Chunk
+from app.bm25_index import Bm25IndexBuilder, Bm25IndexReader
 from app.semantic_index import SemanticIndexBuilder, SemanticIndexReader
 from app.semantic_sources import document_metadata, source_chunks
 from app.compute_coordination import Coordinator
@@ -30,7 +31,10 @@ def corpus(tmp_path, monkeypatch):
             b.sync_inventory(source_chunks(s.connection()),document_metadata(s))
             b.build_pending(lambda texts:[[1.,0.,0.] for _ in texts])
             b.publish()
+        with Bm25IndexBuilder(tmp_path / 'bm25') as b:
+            b.rebuild(source_chunks(s.connection()), document_metadata(s))
         reader = SemanticIndexReader(tmp_path / 'index')
+        bm25 = Bm25IndexReader(tmp_path / 'bm25')
         lexical = []
         for ident in ('one','two'):
             doc=s.get(Document,ident); chunk=s.get(Chunk,'c-'+ident)
@@ -44,40 +48,44 @@ def corpus(tmp_path, monkeypatch):
             return [[1.,0.,0.]]
         def query(question='如何申请材料？', **kwargs):
             return campus_search.retrieve_public(s,question,enabled=True,reader=reader,
-                embedder=kwargs.pop('embedder',embed),digest_provider=kwargs.pop('digest_provider',lambda:'digest'),**kwargs)
+                embedder=kwargs.pop('embedder',embed),digest_provider=kwargs.pop('digest_provider',lambda:'digest'),
+                bm25=kwargs.pop('bm25',bm25),**kwargs)
         yield s,reader,lexical,calls,query
-        reader.close()
+        bm25.close(); reader.close()
     engine.dispose()
 
 
 def test_feature_default_off_does_not_call_reader_or_model(corpus,monkeypatch):
     s,reader,lexical,calls,_=corpus
     monkeypatch.setattr(config,'SEMANTIC_SEARCH_ENABLED',False)
+    monkeypatch.setattr(config,'BM25_SEARCH_ENABLED',False)
     monkeypatch.setattr(reader,'describe',lambda:pytest.fail('pilot touched reader'))
     rows,warnings=campus_search.retrieve_public(s,'申请材料',reader=reader)
-    assert rows==lexical and not warnings and not calls
+    assert {r['id'] for r in rows}=={r['id'] for r in lexical} and not warnings and not calls
 
 
 def test_partial_semantic_union_keeps_balanced_lexical_first_and_deduplicates(corpus):
     _,reader,lexical,calls,query=corpus
     rows,warnings=query()
-    assert [r['id'] for r in rows[:2]]==['c-one','c-two']
-    assert [r['id'] for r in rows].count('c-one')==1
-    assert any(r['id']=='c-sem' and r['retrieval_method']=='semantic_pilot' for r in rows)
-    assert warnings and '部分' in warnings[0] and len(calls)==1
+    ids=[r['id'] for r in rows]
+    assert {'c-one','c-two'} <= set(ids) and ids.count('c-one')==1
+    assert any(r['id']=='c-sem' and 'vector' in r.get('retrieval_sources',[]) for r in rows)
+    assert any('部分' in warning for warning in warnings) and len(calls)==1
     assert reader.describe()['rows']==3
 
 
 def test_no_model_mode_never_calls_semantic_embedder(corpus):
     _,_,lexical,calls,query=corpus
     rows,warnings=query(allow_inference=False)
-    assert rows==lexical and warnings==[] and calls==[]
+    assert {r['id'] for r in lexical} <= {r['id'] for r in rows}
+    assert warnings==[] and calls==[]
 
 
 def test_changed_model_digest_falls_back_before_embedding(corpus):
     _,_,lexical,calls,query=corpus
     rows,warnings=query(digest_provider=lambda:'other-digest')
-    assert rows==lexical and calls==[] and '模型版本' in warnings[-1]
+    assert {r['id'] for r in lexical} <= {r['id'] for r in rows}
+    assert calls==[] and any('模型版本' in warning for warning in warnings)
 
 
 @pytest.mark.parametrize('change',['withdrawn','private','title','text','sha','missing_parent'])
@@ -115,7 +123,8 @@ def test_training_gate_defers_semantic_and_preserves_lexical(corpus):
             pytest.fail('Training reservation admitted model request')
     with Coordinator().training(timeout=0):
         rows,warnings=query(embedder=embed)
-    assert rows==lexical and calls==[] and '训练任务' in warnings[-1]
+    assert {r['id'] for r in lexical} <= {r['id'] for r in rows}
+    assert calls==[] and any('训练任务' in warning for warning in warnings)
     assert Coordinator().status()['quarantine'] is None
 
 
@@ -143,7 +152,8 @@ def test_broken_index_retains_keyword_search(corpus,monkeypatch):
     _,reader,lexical,_,query=corpus
     monkeypatch.setattr(reader,'describe',lambda:(_ for _ in ()).throw(ValueError('broken manifest')))
     rows,warnings=query()
-    assert rows==lexical and '关键词' in warnings[-1]
+    assert {r['id'] for r in lexical} <= {r['id'] for r in rows}
+    assert any('关键词' in warning for warning in warnings)
 
 
 

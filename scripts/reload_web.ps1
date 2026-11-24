@@ -44,5 +44,5 @@ $service = Start-Process -FilePath $pythonExe -ArgumentList '-m','uvicorn','app.
 $service.Id | Set-Content -LiteralPath $pidFile
 Start-Sleep -Seconds 2
 $health = Invoke-RestMethod 'http://127.0.0.1:8008/api/health' -TimeoutSec 10
-if ($health.school -ne '南京晓庄学院') { throw 'Unexpected service health response.' }
+if ($health.status -ne 'ok') { throw 'Unexpected service health response.' }
 Write-Output 'Web service reloaded. Database, model, tunnel and collection services were reused.'

@@ -21,6 +21,7 @@ from bs4 import BeautifulSoup
 from .db import timestamp
 from .ingest import fetch
 from .published_links import extract_published_links
+from .config import OFFICIAL_DOMAIN, is_official_host
 
 AGENT = 'CampusAgent'
 PRIVATE_HOSTS = {'ehall', 'xzoa', 'oa', 'my', 'mail', 'xk', 'cwcx', 'ykt', 'vpn', 'webvpn', 'sso', 'auth', 'authserver', 'cas', 'casb'}
@@ -65,9 +66,10 @@ def normalize_url(href, base):
 def scope_reason(url):
     p = urlsplit(url)
     host = p.hostname or ''
-    if host != 'njxzc.edu.cn' and not host.endswith('.njxzc.edu.cn'):
+    if not is_official_host(host):
         return 'external_domain'
-    school_labels = host[:-len('.njxzc.edu.cn')].split('.') if host.endswith('.njxzc.edu.cn') else []
+    suffix = '.' + OFFICIAL_DOMAIN
+    school_labels = host[:-len(suffix)].split('.') if host.endswith(suffix) else []
     if any(label in PRIVATE_HOSTS for label in school_labels) or re.search(r'/(?:login|logout|auth|admin|oauth|cas|webvpn)(?:/|\.|$)', p.path, re.I):
         return 'account_system'
     if p.path == '/_redirect':

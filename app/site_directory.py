@@ -3,17 +3,28 @@
 Site identity is not article publisher, policy applicability, or crawl permission.
 """
 import hashlib
+import json
+import os
 import re
 import sqlite3
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from bs4 import BeautifulSoup
+from .config import OFFICIAL_DOMAIN, is_official_host
 
-DIRECTORIES={
-    'https://www.njxzc.edu.cn/7240/list.htm':'二级学院',
-    'https://www.njxzc.edu.cn/7239/list.htm':'党政部门',
-    'https://www.njxzc.edu.cn/7241/list.htm':'直属（附属）单位',
-}
+
+def _configured_directories():
+    raw = os.environ.get('CAMPUS_SITE_DIRECTORIES', '{}')
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        raise ValueError('CAMPUS_SITE_DIRECTORIES must be a JSON object')
+    if not isinstance(value, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in value.items()):
+        raise ValueError('CAMPUS_SITE_DIRECTORIES must map URLs to labels')
+    return value
+
+
+DIRECTORIES=_configured_directories()
 
 
 def parse_directory(payload, source_url, sha256):
@@ -43,9 +54,9 @@ def parse_directory(payload, source_url, sha256):
             if (parsed.scheme not in ('http','https') or not host or parsed.username or parsed.password
                     or parsed.port not in (None,80 if parsed.scheme=='http' else 443)):
                 status='unsupported_link'
-            elif not host.endswith('.njxzc.edu.cn'):
+            elif not is_official_host(host):
                 status='outside_school_domain'
-            elif host=='www.njxzc.edu.cn':status='shared_main_site'
+            elif host==f'www.{OFFICIAL_DOMAIN}':status='shared_main_site'
             elif parsed.path not in ('','/','/main.htm','/index.htm') or parsed.query or parsed.fragment:
                 status='non_homepage_link'
             elif label.endswith(('...','…')):status='truncated_name'
