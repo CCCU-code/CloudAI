@@ -1,5 +1,6 @@
 """Direct document-grounded Q&A for administrator-uploaded files."""
 import json
+import logging
 import math
 import re
 import time
@@ -21,6 +22,7 @@ GENERIC_QUERY_TERMS = {
     '一下', '这个', '那个', '还有', '相关', '有关', '告诉', '查询',
     '时候', '时间', '内容', '文件', '资料',
 }
+logger = logging.getLogger(__name__)
 
 
 def _clip(text, limit):
@@ -158,10 +160,26 @@ def _parse_json_answer(raw):
 def _fallback_answer(sources):
     if not sources:
         return '已上传的资料中没有找到与这个问题相关的内容。'
-    lines = ['相关内容：']
-    for index, source in enumerate(sources[:2], 1):
-        lines.append(f"[{index}] {source['text']}")
-    return '\n'.join(lines)
+    return (
+        '暂时无法把已检索到的条款整理成准确答复。'
+        '我已为你找到相关文档，请先查看“相关文档”；'
+        '如需结合个人情况判断，建议联系辅导员或相关业务老师。'
+    )
+
+
+def _transfer_scope_reply(question):
+    value = re.sub(r'\s+', '', question or '')
+    if '转学' not in value:
+        return None
+    internal = bool(re.search(r'转专业|校内转|本校.*专业|专业.*调整', value))
+    external = bool(re.search(r'跨校|转入|转出|其他学校|外校|异地转学', value))
+    if internal or external:
+        return None
+    return (
+        '你提到的“转学”可能有两种情况：一是校内转专业，二是跨学校转学。'
+        '目前已上传资料主要涉及校内转专业；请说明你想咨询“校内转专业”还是“跨校转学”，'
+        '我再按对应规定回答。'
+    )
 
 
 def answer_documents(session, question, history=None):
@@ -173,6 +191,16 @@ def answer_documents(session, question, history=None):
         return {
             'answer': reply, 'mode': mode, 'sources': [], 'warnings': [],
             'explanation': [], 'document_ids': [],
+            'competition_id': None, 'model': {},
+            'query_time': now.isoformat(),
+            'elapsed_seconds': round(time.perf_counter() - started, 3),
+            'context_question': question, 'resolved_question': question,
+        }
+    transfer_scope = _transfer_scope_reply(question)
+    if transfer_scope:
+        return {
+            'answer': transfer_scope, 'mode': 'clarification', 'sources': [],
+            'warnings': [], 'explanation': [], 'document_ids': [],
             'competition_id': None, 'model': {},
             'query_time': now.isoformat(),
             'elapsed_seconds': round(time.perf_counter() - started, 3),
@@ -201,6 +229,7 @@ def answer_documents(session, question, history=None):
             text = text[:remaining]
         remaining -= len(text)
         evidence.append({'ref': index, 'title': source['title'],
+                         'context': source.get('context') or '',
                          'location': source['location'], 'text': text,
                          'keywords': source.get('keywords', [])})
 
@@ -224,7 +253,9 @@ def answer_documents(session, question, history=None):
             f'你是{SCHOOL}的AI辅导员。回答学生问题时只给最终结论和可执行信息。'
             '不要说明你如何检索、依据什么文件或资料、如何推断，不要写“根据资料”“依据规定”“资料显示”“推算”等过程性话语。'
             '直接说明条件、时间、材料、步骤和注意事项；资料不足时直接回答“现有知识库没有这项规定”。'
-            '不能补充资料中没有的信息，也不能推荐资料中未出现的文件名。'
+            '不能补充资料中没有的信息，也不能推荐资料中未出现的文件名或咨询部门、办理窗口。'
+            '用户说“转学”时，必须先区分校内转专业与跨校转学；没有明确范围时先追问，'
+            '不得把“转学”直接回答成“转专业”。'
             '不同文件、不同版本、不同校区或不同表格的内容不得混用。'
             '只输出JSON对象，字段为 answer 和 used_sources。'
         )},
@@ -312,15 +343,14 @@ def answer_documents(session, question, history=None):
                     'relevance_repair_attempted': True,
                 }
             else:
-                warnings.append('模型未能根据已检索到的资料生成回答，已返回相关资料内容。')
+                logger.warning('Document answer generation remained unhelpful after retry')
                 answer = _fallback_answer(sources)
                 used_indices = list(range(1, min(2, len(sources)) + 1))
     except Exception as exc:
         if '数字或期限' in str(exc):
-            warnings.append('模型回答包含资料中不存在的数字或期限，已回退为完整原文。')
+            logger.warning('Document answer rejected unsupported numeric claims')
         else:
-            warnings.append(model_deferred_notice(exc) or
-                            f'本地模型暂不可用（{type(exc).__name__}），已返回检索到的原文。')
+            logger.warning('Document answer generation failed (%s)', type(exc).__name__)
         answer = _fallback_answer(sources)
         used_indices = list(range(1, min(2, len(sources)) + 1))
 
@@ -345,4 +375,5 @@ def answer_documents(session, question, history=None):
         'context_question': question,
         'resolved_question': search_question,
     }
+
 

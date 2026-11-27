@@ -94,6 +94,7 @@ class SourceChunk:
     source_sha256: str
     title: str
     text: str
+    document_title: str | None = None
 
     def task(self, model_digest, dimensions):
         if not self.chunk_id or not self.document_id or not HASH.fullmatch(self.source_sha256):
@@ -190,7 +191,8 @@ class SemanticIndexBuilder:
                 if not decision['eligible']:
                     counts['excluded'] += 1
                     continue
-                if metadata.get('sha256') != source.source_sha256 or metadata.get('title') != source.title:
+                if (metadata.get('sha256') != source.source_sha256
+                        or metadata.get('title') != (source.document_title or source.title)):
                     raise ValueError('Source metadata changed within the inventory snapshot.')
                 key, identity, content = source.task(self.model_digest, self.dimensions)
                 created = now()
@@ -529,3 +531,6 @@ def reciprocal_rank_fusion(rankings, *, limit=100, k=60):
             scores[key] += 1.0 / (k + rank)
             matches.setdefault(key, item)
     return [{**matches[key], 'rrf_score': scores[key]} for key in sorted(scores, key=lambda key: (-scores[key], key))[:limit]]
+
+
+

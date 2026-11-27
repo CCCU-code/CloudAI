@@ -180,7 +180,40 @@ def test_unsupported_numeric_claim_is_not_shown(monkeypatch):
         monkeypatch.setattr(direct_answer, 'generate', fake_generate)
         result = direct_answer.answer_documents(session, '核准信息变化后怎么办？')
         assert '1个月' not in result['answer']
-        assert any('数字或期限' in warning or '数字' in warning for warning in result['warnings'])
+        assert result['warnings'] == []
+
+
+def test_unhelpful_model_retry_falls_back_without_showing_internal_warning(monkeypatch):
+    with factory()() as session:
+        doc, chunk = add_document(session)
+        source = {'id': chunk.id, 'text': chunk.text, 'quote': chunk.text,
+                  'context': '', 'location': chunk.location, 'document_id': doc.id,
+                  'title': doc.title, 'url': doc.source_url, 'published_at': doc.published_at,
+                  'version': doc.version, 'status': doc.status, 'sha256': doc.sha256,
+                  'warnings': [], 'keywords': []}
+        monkeypatch.setattr(direct_answer, '_retrieve', lambda *args, **kwargs: ([source], []))
+        calls = []
+
+        def fake_generate(messages, response_schema=None):
+            calls.append(messages)
+            return {'message': {'content': json.dumps({
+                'answer': '现有知识库没有相关规定。', 'used_sources': [],
+            }, ensure_ascii=False)}, 'model': 'fixture'}
+
+        monkeypatch.setattr(direct_answer, 'generate', fake_generate)
+        result = direct_answer.answer_documents(session, '体测时间是什么？')
+        assert len(calls) == 2
+        assert result['answer'].startswith('暂时无法把已检索到的条款整理成准确答复')
+        assert result['warnings'] == []
+
+
+def test_transfer_word_requires_scope_clarification():
+    with factory()() as session:
+        result = direct_answer.answer_documents(session, '什么情况下不能转学？')
+        assert result['mode'] == 'clarification'
+        assert '校内转专业' in result['answer']
+        assert '跨学校转学' in result['answer']
+        assert result['sources'] == []
 
 
 

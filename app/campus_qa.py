@@ -4,9 +4,9 @@ import math
 import re
 from difflib import SequenceMatcher
 from collections import Counter
-from sqlalchemy import select, or_, case
+from sqlalchemy import select, or_, case, exists
 from sqlalchemy.orm import load_only
-from .db import Document, Chunk
+from .db import Document, Chunk, ChunkContext
 from .model import generate as model_generate
 from .qa_response import RESPONSE_SCHEMA, parse_response
 from .model_gate import model_deferred_notice
@@ -254,7 +254,12 @@ def campus_retrieve(session, question, limit=6, document_ids=None):
         statement = statement.where(Document.id.in_(document_ids))
     # Limit candidates in SQL before materializing vector JSON. Every dynamic
     # value is a bound parameter; trigram indexes accelerate the live PG path.
-    matches = [or_(Chunk.text.contains(t, autoescape=True), Document.title.contains(t, autoescape=True)) for t in sorted(query)]
+    matches = [or_(
+        Chunk.text.contains(t, autoescape=True),
+        Document.title.contains(t, autoescape=True),
+        exists().where(ChunkContext.chunk_id == Chunk.id,
+                      ChunkContext.section_path.contains(t, autoescape=True)),
+    ) for t in sorted(query)]
     sql_score = sum(case((match, 1), else_=0) for match in matches)
     statement = statement.where(or_(*matches)).order_by(sql_score.desc(), Document.id, Chunk.id).limit(500)
     annual_versions = requested_years(question)
@@ -435,6 +440,17 @@ def campus_retrieve(session, question, limit=6, document_ids=None):
     rows = [(c, d) for c, d in rows if d.id in doc_scores]
     content_focus=attachment_field_focus(focus,[metadata[i] for i in {d.id for _,d in rows}]) if scoped else focus
     contexts, section_contexts = campus_contexts(rows)
+    chunk_ids = [chunk.id for chunk, _ in rows]
+    if chunk_ids:
+        structured = {
+            row.chunk_id: row.section_path for row in session.execute(
+                select(ChunkContext.chunk_id, ChunkContext.section_path).where(
+                    ChunkContext.chunk_id.in_(chunk_ids)))
+            if row.section_path
+        }
+        for chunk_id, path in structured.items():
+            contexts[chunk_id] = (path + '\n' + contexts.get(chunk_id, '')).strip()
+            section_contexts[chunk_id] = (path + '\n' + section_contexts.get(chunk_id, '')).strip()
     from .pdf_sections import pdf_sections, requested_scopes, SCOPE_UNCERTAIN
     pdf_labels, context_references, pdf_scopes, scope_options = pdf_sections(
         rows,complete_documents=complete_ids)
@@ -1073,3 +1089,5 @@ def campus_answer(session, question, now, history=None, use_model=True, document
     return {'answer': '\n\n'.join(lines), 'mode': mode, 'model': info, 'sources': selected,
             'explanation': claims, 'warnings': list(dict.fromkeys(warnings)),
             'document_ids': list(dict.fromkeys(r['document_id'] for r in selected))}
+
+

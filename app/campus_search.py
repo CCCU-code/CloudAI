@@ -4,16 +4,17 @@ Source permissions remain in the business database. Every derived-index match is
 re-read and hash-checked before it can enter the evidence list.
 """
 import hashlib
+import logging
 import math
 import re
 from functools import lru_cache
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from . import config
 from .bm25_index import Bm25IndexReader, query_tokens
-from .db import Document
+from .db import Chunk, ChunkContext, Document
 from .model_gate import model_deferred_notice
 from .semantic_index import SemanticIndexReader, reciprocal_rank_fusion
 from .semantic_ollama import OllamaCpuEmbedder, model_digest
@@ -42,6 +43,14 @@ def _subject_allowed(question, title, text):
     return bool(re.search(required, subject_text)) and not re.search(opposite, subject_text)
 
 
+def _section_contexts(session, chunk_ids):
+    if not chunk_ids:
+        return {}
+    return {row.chunk_id: row.section_path for row in session.execute(
+        select(ChunkContext.chunk_id, ChunkContext.section_path).where(
+            ChunkContext.chunk_id.in_(chunk_ids))) if row.section_path}
+
+
 def current_semantic_rows(session, matches, question):
     """Adapt fresh indexed chunks to the existing citation contract."""
     from .campus_qa import revalidate_sources
@@ -53,6 +62,7 @@ def current_semantic_rows(session, matches, question):
         Document.version, Document.status, Document.warnings, Document.sha256
     ).where(Document.id.in_(ids)))}
     evidence = []
+    contexts = _section_contexts(session, [match['chunk_id'] for match in matches])
     for match in matches:
         doc = docs.get(match['document_id'])
         score = match.get('score')
@@ -63,7 +73,8 @@ def current_semantic_rows(session, matches, question):
             continue
         evidence.append({'id': match['chunk_id'], 'chunk_id': match['chunk_id'],
             'document_id': doc.id, 'title': doc.title, 'url': doc.source_url,
-            'text': match['text'], 'quote': match['text'], 'context': '',
+            'text': match['text'], 'quote': match['text'],
+            'context': contexts.get(match['chunk_id'], ''),
             'location': match.get('location'), 'score': score,
             'published_at': doc.published_at, 'version': doc.version,
             'status': doc.status, 'warnings': doc.warnings or [], 'sha256': doc.sha256,
@@ -84,6 +95,7 @@ def current_bm25_rows(session, matches, question, document_ids=None):
         Document.version, Document.status, Document.warnings, Document.sha256
     ).where(Document.id.in_(ids)))}
     chunks = fetch_current_chunks(session, [row['chunk_id'] for row in matches])
+    contexts = _section_contexts(session, [row['chunk_id'] for row in matches])
     years = requested_years(question)
     evidence = []
     for match in matches:
@@ -99,15 +111,18 @@ def current_bm25_rows(session, matches, question, document_ids=None):
         if years and not years.intersection(decision['effective_years']):
             continue
         text = chunk.get('text')
+        section_path = contexts.get(match['chunk_id'], '')
+        indexed_title = doc.title + ('\n' + section_path if section_path else '')
         if (not isinstance(text, str) or doc.sha256 != match.get('source_sha256')
-                or hashlib.sha256(doc.title.encode('utf-8')).hexdigest() != match.get('title_sha256')
+                or hashlib.sha256(indexed_title.encode('utf-8')).hexdigest() != match.get('title_sha256')
                 or hashlib.sha256(text.encode('utf-8')).hexdigest() != match.get('text_sha256')):
             continue
         if not _subject_allowed(question, doc.title, text):
             continue
         evidence.append({'id': match['chunk_id'], 'chunk_id': match['chunk_id'],
             'document_id': doc.id, 'title': doc.title, 'url': doc.source_url,
-            'text': text, 'quote': text, 'context': '', 'location': chunk.get('location'),
+            'text': text, 'quote': text, 'context': section_path,
+            'location': chunk.get('location'),
             'score': float(match.get('score') or 0), 'bm25_score': float(match.get('score') or 0),
             'published_at': doc.published_at, 'version': doc.version,
             'status': doc.status, 'warnings': doc.warnings or [], 'sha256': doc.sha256,
@@ -124,12 +139,15 @@ def bm25_candidates(session, question, limit, document_ids=None, *, reader=None)
         reader = reader or bm25_reader(str(config.DATA / 'bm25-index'))
         description = reader.describe()
         if not description['rows']:
-            return [], 'BM25 索引为空，关键词召回暂使用原有规则检索。'
+            logging.getLogger(__name__).warning('BM25 index has no rows')
+            return [], ''
         expanded = question + ' ' + ' '.join(sorted(query_terms_for_retrieval(question)))
         matches = reader.search(query_tokens(expanded), limit=max(limit * 5, 60))
         return current_bm25_rows(session, matches, question, document_ids), ''
-    except Exception:
-        return [], 'BM25 索引尚未构建或暂不可用，关键词召回暂使用原有规则检索。'
+    except Exception as error:
+        logging.getLogger(__name__).warning(
+            'BM25 retrieval unavailable (%s)', type(error).__name__)
+        return [], ''
 
 
 def semantic_candidates(session, question, limit, document_ids=None, *, reader=None,
@@ -139,19 +157,32 @@ def semantic_candidates(session, question, limit, document_ids=None, *, reader=N
     enabled = config.SEMANTIC_SEARCH_ENABLED if enabled is None else enabled
     if not enabled or not allow_inference or session is None:
         return [], []
-    warnings = ['语义检索目前仅覆盖部分资料；未命中不代表学校没有相关规定。']
+    warnings = []
     try:
         reader = reader or index_reader(str(config.DATA / 'semantic-index'))
         description = reader.describe()
+        source_count = session.scalar(select(func.count(Chunk.id)).join(
+            Document, Chunk.document_id == Document.id
+        ).where(
+            Document.visibility == 'public',
+            Document.status.in_(('pending_review', 'published')),
+            Document.kind.in_(('knowledge', 'policy', 'notice')),
+        )) or 0
+        if description['rows'] < source_count:
+            logging.getLogger(__name__).info(
+                'Semantic index coverage: %s/%s chunks',
+                description['rows'], source_count)
         if not description['rows']:
-            return [], warnings
+            logging.getLogger(__name__).warning('Semantic index has no rows')
+            return [], []
         if digest_provider is None:
             with httpx.Client(timeout=5, trust_env=False) as client:
                 digest = model_digest(client, config.OLLAMA, config.EMBED_MODEL)
         else:
             digest = digest_provider()
         if digest != description['model_digest']:
-            return [], warnings + ['语义索引模型版本不一致，已使用关键词检索。']
+            logging.getLogger(__name__).warning('Semantic index model digest mismatch')
+            return [], []
         embedder = embedder or OllamaCpuEmbedder(config.OLLAMA, config.EMBED_MODEL, digest)
         vector = embedder(['Instruct: 检索回答校园问题的公开通知条款\nQuery: ' + question])[0]
         metadata = document_metadata(session)
@@ -161,11 +192,13 @@ def semantic_candidates(session, question, limit, document_ids=None, *, reader=N
             kinds=('knowledge', 'policy', 'notice'), years=requested_years(question) or None,
             limit=max(limit * 2, 12), max_candidates=256)
         if not result['available']:
-            return [], warnings + ['语义检索暂不可用，已使用关键词检索。']
-        return current_semantic_rows(session, result['matches'], question), warnings
+            logging.getLogger(__name__).warning('Semantic index reader unavailable')
+            return [], []
+        return current_semantic_rows(session, result['matches'], question), []
     except Exception as error:
-        notice = model_deferred_notice(error)
-        return [], warnings + [notice or '语义检索暂不可用，已使用关键词检索。']
+        logging.getLogger(__name__).warning(
+            'Semantic retrieval unavailable (%s)', type(error).__name__)
+        return [], []
 
 
 def _fusion_rows(lexical, bm25, semantic):
@@ -258,3 +291,4 @@ def retrieve_public(session, question, limit=6, document_ids=None, *,
         fresh_ids = {row['id'] for row in revalidate_sources(session, checkable)}
         combined = [row for row in combined if row['id'] in fresh_ids]
     return combined, list(dict.fromkeys(warnings))
+

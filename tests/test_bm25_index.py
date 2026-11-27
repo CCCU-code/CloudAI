@@ -1,4 +1,5 @@
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 
 from app.bm25_index import Bm25IndexBuilder, Bm25IndexReader, query_tokens
 from app.semantic_index import SourceChunk
@@ -45,6 +46,23 @@ def test_text_hash_detects_candidate_change_without_source_sha_change(tmp_path):
         assert match['text_sha256'] != hashlib.sha256('改变后的正文'.encode('utf-8')).hexdigest()
     finally:
         reader.close()
+
+
+def test_cached_reader_can_serve_multiple_fastapi_worker_threads(tmp_path):
+    item = source('threaded', '国家奖学金评审实施细则', '申请须提交成绩排名和证明材料。')
+    with Bm25IndexBuilder(tmp_path / 'index') as builder:
+        builder.rebuild([item], {item.document_id: metadata(item.document_id, item.title)})
+    reader = Bm25IndexReader(tmp_path / 'index')
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(
+                lambda _: reader.search(query_tokens('国家奖学金申请'), limit=5),
+                range(12),
+            ))
+        assert all(rows and rows[0]['chunk_id'] == item.chunk_id for rows in results)
+    finally:
+        reader.close()
+
 
 def test_bm25_is_corpus_wide_and_not_bound_to_specific_documents(tmp_path):
     topics = [

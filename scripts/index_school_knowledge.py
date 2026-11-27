@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument('--limit', type=int, default=200, help='Maximum attempted chunks; 0 inventories/publishes without inference.')
-    result.add_argument('--batch-size', type=int, default=4)
+    result.add_argument('--batch-size', type=int, default=8)
+    result.add_argument('--keep-alive', default='10m', help='Keep the local embedding model loaded between index batches.')
     result.add_argument('--retry-failed', action='store_true', help='Explicitly retry active failed jobs.')
     result.add_argument('--model-digest', help='Expected local model digest; refuse a different installed version.')
     result.add_argument('--dimensions', type=int, default=1024)
@@ -65,7 +66,8 @@ def main(argv=None):
                 state['retried_failed'] = builder.retry_failed()
             state['state'] = 'embedding'
             save()
-            state['embedding'] = builder.build_pending(OllamaCpuEmbedder(OLLAMA, EMBED_MODEL, digest),
+            state['embedding'] = builder.build_pending(OllamaCpuEmbedder(
+                OLLAMA, EMBED_MODEL, digest, keep_alive=args.keep_alive),
                                                        limit=args.limit, batch_size=args.batch_size)
             state['cache'] = builder.stats()
             state['state'] = 'publishing'
@@ -98,3 +100,4 @@ def main(argv=None):
 
 if __name__ == '__main__':
     raise SystemExit(main())
+

@@ -70,7 +70,7 @@ def test_partial_semantic_union_keeps_balanced_lexical_first_and_deduplicates(co
     ids=[r['id'] for r in rows]
     assert {'c-one','c-two'} <= set(ids) and ids.count('c-one')==1
     assert any(r['id']=='c-sem' and 'vector' in r.get('retrieval_sources',[]) for r in rows)
-    assert any('部分' in warning for warning in warnings) and len(calls)==1
+    assert warnings == [] and len(calls)==1
     assert reader.describe()['rows']==3
 
 
@@ -85,7 +85,7 @@ def test_changed_model_digest_falls_back_before_embedding(corpus):
     _,_,lexical,calls,query=corpus
     rows,warnings=query(digest_provider=lambda:'other-digest')
     assert {r['id'] for r in lexical} <= {r['id'] for r in rows}
-    assert calls==[] and any('模型版本' in warning for warning in warnings)
+    assert calls==[] and warnings==[]
 
 
 @pytest.mark.parametrize('change',['withdrawn','private','title','text','sha','missing_parent'])
@@ -124,7 +124,7 @@ def test_training_gate_defers_semantic_and_preserves_lexical(corpus):
     with Coordinator().training(timeout=0):
         rows,warnings=query(embedder=embed)
     assert {r['id'] for r in lexical} <= {r['id'] for r in rows}
-    assert calls==[] and any('训练任务' in warning for warning in warnings)
+    assert calls==[] and warnings==[]
     assert Coordinator().status()['quarantine'] is None
 
 
@@ -153,7 +153,7 @@ def test_broken_index_retains_keyword_search(corpus,monkeypatch):
     monkeypatch.setattr(reader,'describe',lambda:(_ for _ in ()).throw(ValueError('broken manifest')))
     rows,warnings=query()
     assert {r['id'] for r in lexical} <= {r['id'] for r in rows}
-    assert any('关键词' in warning for warning in warnings)
+    assert warnings == []
 
 
 
@@ -184,11 +184,11 @@ def test_campus_answer_consumes_opt_in_semantic_evidence_and_keeps_source_contra
     assert result['sources'][0]['quote']=='学生可通过电子邮件申请历史材料。'
 
 
-def test_partial_coverage_warning_does_not_turn_model_refusal_into_supported_answer(corpus,monkeypatch):
+def test_partial_coverage_diagnostics_stay_hidden_on_model_refusal(corpus,monkeypatch):
     from datetime import datetime,timezone
     wire_pilot(corpus,monkeypatch)
     monkeypatch.setattr(campus_qa,'generate',lambda _: {'message':{'content':'{"citations":[],"explanation":[]}'}})
     s,*_=corpus
     result=campus_qa.campus_answer(s,'如何申请材料？',datetime.now(timezone.utc))
     assert result['mode']=='insufficient_evidence' and not result['sources']
-    assert result['warnings']
+    assert result['warnings'] == []

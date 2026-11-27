@@ -12,7 +12,7 @@ import httpx
 from bs4 import BeautifulSoup
 from sqlalchemy import delete, select
 from .config import DATA, MAX_FILE, SCHOOL, EMBED_MODEL, is_official_host
-from .db import Document, Chunk, Competition, Candidate, Audit, timestamp
+from .db import Document, Chunk, ChunkContext, DocumentSection, Competition, Candidate, Audit, timestamp
 from .model import embeddings
 
 def uid():
@@ -395,6 +395,66 @@ def parse(content, suffix, source_url=None):
 
 
 _ocr_engine = None
+def parse_with_structure(content, suffix, source_url=None, filename=None):
+    """Parse a document, returning optional section tree and structured blocks."""
+    if suffix == '.pdf':
+        from .document_structure import structured_pdf
+        source_name = filename or Path(urlsplit(source_url).path).name or 'document.pdf'
+        try:
+            structured = structured_pdf(content, source_name)
+        except Exception:
+            structured = None
+        if structured is not None:
+            return (None, None, None, structured['blocks'], structured['warnings'], [],
+                    structured)
+    title, published, publisher, blocks, warnings, links = parse(content, suffix, source_url)
+    return title, published, publisher, blocks, warnings, links, None
+
+
+def block_parts(block):
+    if isinstance(block, tuple):
+        location, text = block
+        return {'location': location, 'text': text, 'section_path': '',
+                'section_title': '', 'start_page': None, 'end_page': None,
+                'ordinal': 0, 'overlap_before': 0, 'overlap_after': 0}
+    return {'location': block.location, 'text': block.text,
+            'section_path': block.section_path, 'section_title': block.section_title,
+            'start_page': block.start_page, 'end_page': block.end_page,
+            'ordinal': block.ordinal, 'overlap_before': block.overlap_before,
+            'overlap_after': block.overlap_after}
+
+
+def save_document_structure(session, doc, structure, chunk_pairs):
+    """Persist the section tree and chunk-to-section context mapping."""
+    if not structure:
+        return 0
+    section_ids = {}
+    for section in structure.get('sections', []):
+        if not section.path or section.path in section_ids:
+            continue
+        section_ids[section.path] = uid()
+    written = set()
+    for section in structure.get('sections', []):
+        section_id = section_ids.get(section.path)
+        if not section_id or section.path in written:
+            continue
+        written.add(section.path)
+        session.add(DocumentSection(
+            id=section_id, document_id=doc.id,
+            parent_id=section_ids.get(section.parent_path),
+            ordinal=section.ordinal, level=section.level, title=section.title,
+            path=section.path, start_page=section.start_page, end_page=section.end_page))
+    session.flush()
+    for chunk, parts in chunk_pairs:
+        path = parts.get('section_path') or ''
+        session.add(ChunkContext(
+            chunk_id=chunk.id, section_id=section_ids.get(path),
+            section_path=path, overlap_before=parts.get('overlap_before') or 0,
+            overlap_after=parts.get('overlap_after') or 0))
+    session.flush()
+    return len(section_ids)
+
+
 def local_ocr(image):
     global _ocr_engine
     if _ocr_engine is None:
@@ -479,10 +539,19 @@ def ingest_bytes(session, content, filename, url=None, visibility='private', kin
     session.add(doc)
     session.flush()
     try:
-        title, published, publisher, blocks, warnings, links = parse(content, suffix, url)
+        title, published, publisher, blocks, warnings, links, structure = parse_with_structure(
+            content, suffix, url, filename)
         doc.title = preferred_document_title(filename, title)
         doc.published_at, doc.publisher, doc.attachments = published, publisher, links
-        chunks = [Chunk(id=uid(), document_id=doc.id, text=text, location=location) for location, text in blocks if text.strip()]
+        chunks, chunk_pairs = [], []
+        for block in blocks:
+            parts = block_parts(block)
+            if not parts['text'].strip():
+                continue
+            chunk = Chunk(id=uid(), document_id=doc.id, text=parts['text'],
+                          location=parts['location'])
+            chunks.append(chunk)
+            chunk_pairs.append((chunk, parts))
         if not chunks:
             empty_messages = {
                 '.html': '未提取到网页正文；请核验正文容器及嵌入附件、正文图片的独立处理结果',
@@ -498,11 +567,16 @@ def ingest_bytes(session, content, filename, url=None, visibility='private', kin
             doc.status = 'partial_parse'
         session.add_all(chunks)
         session.flush()
+        if structure:
+            save_document_structure(session, doc, structure, chunk_pairs)
         if embed and chunks:
             try:
+                context_by_chunk = {chunk.id: parts.get('section_path') or ''
+                                    for chunk, parts in chunk_pairs}
                 for i in range(0, len(chunks), 12):
                     batch = chunks[i:i+12]
-                    vectors = embeddings([doc.title + '\n' + c.text for c in batch])
+                    vectors = embeddings([doc.title + '\n' + context_by_chunk.get(c.id, '') + '\n' + c.text
+                                          for c in batch])
                     for c, vector in zip(batch, vectors):
                         c.vector, c.embedding_model = vector, EMBED_MODEL
             except Exception as exc:
@@ -558,13 +632,22 @@ def reparse_document(session, doc, embed=True):
     if chunk_ids:
         session.execute(delete(Candidate).where(Candidate.chunk_id.in_(chunk_ids)))
     session.execute(delete(Chunk).where(Chunk.document_id == doc.id))
-    title, published, publisher, blocks, warnings, links = parse(content, doc.mime, doc.source_url)
+    title, published, publisher, blocks, warnings, links, structure = parse_with_structure(
+        content, doc.mime, doc.source_url,
+        doc.title + (Path(doc.raw_name).suffix or doc.mime))
     doc.title = title or doc.title
     doc.published_at = published
     doc.publisher = publisher
     doc.attachments = links
-    chunks = [Chunk(id=uid(), document_id=doc.id, text=text, location=location)
-              for location, text in blocks if text.strip()]
+    chunks, chunk_pairs = [], []
+    for block in blocks:
+        parts = block_parts(block)
+        if not parts['text'].strip():
+            continue
+        chunk = Chunk(id=uid(), document_id=doc.id, text=parts['text'],
+                      location=parts['location'])
+        chunks.append(chunk)
+        chunk_pairs.append((chunk, parts))
     if not chunks:
         doc.status = 'parse_failed'
         doc.visibility = 'public'
@@ -577,11 +660,16 @@ def reparse_document(session, doc, embed=True):
     doc.error = None
     session.add_all(chunks)
     session.flush()
+    if structure:
+        save_document_structure(session, doc, structure, chunk_pairs)
     if embed:
         try:
+            context_by_chunk = {chunk.id: parts.get('section_path') or ''
+                                for chunk, parts in chunk_pairs}
             for i in range(0, len(chunks), 12):
                 batch = chunks[i:i + 12]
-                vectors = embeddings([doc.title + '\n' + chunk.text for chunk in batch])
+                vectors = embeddings([doc.title + '\n' + context_by_chunk.get(chunk.id, '') + '\n' + chunk.text
+                                      for chunk in batch])
                 for chunk, vector in zip(batch, vectors):
                     chunk.vector, chunk.embedding_model = vector, EMBED_MODEL
         except Exception as exc:
@@ -597,3 +685,10 @@ def reparse_document(session, doc, embed=True):
 def ingest_url(session, url, kind='notice', embed=True, parent_id=None):
     content, mime, final_url = fetch(url)
     return ingest_bytes(session, content, Path(urlsplit(final_url).path).name, final_url, 'public', kind, parent_id, embed)
+
+
+
+
+
+
+

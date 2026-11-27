@@ -83,7 +83,12 @@ def _bounded_candidates(question, rows):
     for row in rows[:config.RERANK_CANDIDATES]:
         ident = 'E' + str(len(ids) + 1)
         text = re.sub(r'\s+', ' ', str(row.get('text', ''))).strip()[:600]
-        document = {'id': ident, 'title': str(row.get('title', ''))[:180], 'text': text}
+        document = {
+            'id': ident,
+            'title': str(row.get('title', ''))[:180],
+            'context': str(row.get('context', ''))[:500],
+            'text': text,
+        }
         encoded = len(json.dumps(document, ensure_ascii=False).encode('utf-8'))
         if documents and used + encoded > config.RERANK_CONTEXT_BYTES:
             break
@@ -164,4 +169,5 @@ def rerank(question, rows):
                 if float(row.get('rerank_score', 0) or 0) >= config.RERANK_MIN_SCORE]
     return accepted, {'enabled': True, 'used': True, 'backend': backend, 'model': model,
                       'candidates': len(documents), 'accepted': len(accepted)}
+
 

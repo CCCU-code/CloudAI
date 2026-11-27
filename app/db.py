@@ -49,6 +49,28 @@ class Chunk(Base):
     vector: Mapped[list | None] = mapped_column(JSON, nullable=True)
     embedding_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
+class DocumentSection(Base):
+    __tablename__ = 'document_sections'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    document_id: Mapped[str] = mapped_column(ForeignKey('documents.id'), index=True)
+    parent_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    ordinal: Mapped[int] = mapped_column(Integer, default=0)
+    level: Mapped[int] = mapped_column(Integer, default=0)
+    title: Mapped[str] = mapped_column(Text)
+    path: Mapped[str] = mapped_column(Text)
+    start_page: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    end_page: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class ChunkContext(Base):
+    __tablename__ = 'chunk_contexts'
+    chunk_id: Mapped[str] = mapped_column(ForeignKey('chunks.id', ondelete='CASCADE'), primary_key=True)
+    section_id: Mapped[str | None] = mapped_column(ForeignKey('document_sections.id'), nullable=True, index=True)
+    section_path: Mapped[str] = mapped_column(Text, default='')
+    overlap_before: Mapped[int] = mapped_column(Integer, default=0)
+    overlap_after: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class Competition(Base):
     __tablename__ = 'competitions'
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
@@ -98,3 +120,4 @@ def init_db():
         session.execute(update(Competition).where(Competition.review_status != 'confirmed')
                         .values(review_status='confirmed'))
         session.commit()
+

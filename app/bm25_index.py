@@ -135,7 +135,8 @@ class Bm25IndexBuilder:
                 if not decision['eligible']:
                     counts['excluded'] += 1
                     continue
-                if metadata.get('sha256') != source.source_sha256 or metadata.get('title') != source.title:
+                if (metadata.get('sha256') != source.source_sha256
+                        or metadata.get('title') != (source.document_title or source.title)):
                     raise ValueError('Source metadata changed within the inventory snapshot.')
                 title_tokens = ' '.join(lexical_tokens(source.title))
                 text_tokens = ' '.join(lexical_tokens(source.text))
@@ -239,7 +240,10 @@ class Bm25IndexReader:
                 or manifest.get('generation') != generation or manifest.get('tokenizer') != TOKENIZER
                 or type(manifest.get('rows')) is not int or manifest['rows'] < 0):
             raise ValueError('Invalid BM25 generation manifest.')
-        connection = sqlite3.connect((directory / 'index.sqlite3').as_uri() + '?mode=ro', uri=True)
+        # The cached reader is shared by FastAPI's worker threads. Its RLock
+        # serializes access, so disable SQLite's creator-thread restriction.
+        connection = sqlite3.connect((directory / 'index.sqlite3').as_uri() + '?mode=ro',
+                                     uri=True, check_same_thread=False)
         connection.row_factory = sqlite3.Row
         count = connection.execute('SELECT count(*) FROM chunks').fetchone()[0]
         if count != manifest['rows']:
@@ -274,6 +278,7 @@ class Bm25IndexReader:
                 LIMIT ?
             ''', (query, limit)).fetchall()
             return [dict(row) for row in rows]
+
 
 
 

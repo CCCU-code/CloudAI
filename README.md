@@ -76,6 +76,8 @@ CAMPUS_ALLOWED_ORIGINS=https://ai.example.edu.cn
 
 ## 本地运行
 
+PDF 解析、切片、索引和问答的统一流程见 [`docs/PDF_PIPELINE.md`](docs/PDF_PIPELINE.md)。新增或重新解析 PDF 时必须按该规范执行。
+
 以下命令为 **Windows PowerShell**，在项目根目录执行。开发环境使用 Python 3.12；需可用的 Ollama 及相应模型资源。
 
 ```powershell

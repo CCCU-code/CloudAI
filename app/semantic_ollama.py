@@ -19,14 +19,16 @@ def model_digest(client, endpoint, model):
 
 
 class OllamaCpuEmbedder:
-    def __init__(self, endpoint, model, expected_digest, *, lock_directory=None, timeout=2):
+    def __init__(self, endpoint, model, expected_digest, *, lock_directory=None, timeout=2,
+                 keep_alive='0', request_timeout=600):
         self.endpoint, self.model, self.expected_digest = endpoint, model, expected_digest
         self.lock_directory, self.timeout = lock_directory, timeout
+        self.keep_alive, self.request_timeout = keep_alive, request_timeout
 
     def __call__(self, texts):
         with inference_gate(self.endpoint, workload='embedding', timeout=self.timeout,
                             directory=self.lock_directory) as call:
-            with httpx.Client(timeout=120, trust_env=False) as client:
+            with httpx.Client(timeout=self.request_timeout, trust_env=False) as client:
                 try:
                     installed_digest = model_digest(client, self.endpoint, self.model)
                 except Exception:
@@ -38,7 +40,8 @@ class OllamaCpuEmbedder:
                 try:
                     response = client.post(self.endpoint.rstrip('/') + '/api/embed', json={
                         'model': self.model, 'input': texts, 'truncate': False,
-                        'keep_alive': 0, 'options': {'num_gpu': 0, 'num_ctx': 4096},
+                        'keep_alive': self.keep_alive,
+                        'options': {'num_gpu': 0, 'num_ctx': 4096},
                     })
                 except (httpx.ConnectError, httpx.ConnectTimeout):
                     call.mark_completed()
@@ -49,3 +52,4 @@ class OllamaCpuEmbedder:
                 if model_digest(client, self.endpoint, self.model) != self.expected_digest:
                     raise ModelVersionChanged('Embedding model digest changed during inference.')
                 return vectors
+

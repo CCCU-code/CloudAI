@@ -11,6 +11,7 @@ p.add_argument('paths',nargs='*')
 p.add_argument('--url')
 p.add_argument('--kind',choices=['notice','policy','catalog'],default='notice')
 p.add_argument('--public',action='store_true')
+p.add_argument('--publish',action='store_true')
 p.add_argument('--no-embedding',action='store_true')
 args=p.parse_args()
 init_db();results=[]
@@ -25,10 +26,12 @@ with Session() as s:
             if not file.is_file():continue
             try:
                 if file.stat().st_size>20*1024*1024:raise ValueError('超过20MB')
-                doc,duplicate=ingest_bytes(s,file.read_bytes(),file.name,visibility='public' if args.public else 'private',kind=args.kind,embed=not args.no_embedding)
+                doc,duplicate=ingest_bytes(s,file.read_bytes(),file.name,visibility='public' if args.public else 'private',kind=args.kind,embed=not args.no_embedding,auto_publish=args.publish)
                 results.append({'file':str(file),'id':doc.id,'status':doc.status,'duplicate':duplicate})
             except Exception as exc:
                 s.rollback();results.append({'file':str(file),'error':str(exc)})
 report=ROOT/'reports'/'last-batch.json'
 report.write_text(json.dumps(results,ensure_ascii=False,indent=2),encoding='utf-8')
 print(json.dumps(results,ensure_ascii=False,indent=2))
+
+
