@@ -1,1 +1,82 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#17395c"><meta name="school-name" content="{{SCHOOL_NAME}}"><meta name="school-short-name" content="{{SCHOOL_SHORT}}"><meta name="assistant-name" content="{{ASSISTANT_NAME}}"><title>{{SCHOOL_NAME}} · {{ASSISTANT_NAME}}</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/ai-counselor.css?v=3"><script src="/static/student.js?v=ai-counselor-7" defer></script></head><body><header class="topbar"><a class="brand" href="/" aria-label="{{ASSISTANT_NAME}}首页">{{SCHOOL_SHORT}}<span>{{ASSISTANT_NAME}}</span></a><nav><a href="#consult">开始咨询</a><a href="#knowledge">知识库</a><a href="/admin" class="teacher-link">管理员入口</a></nav></header><main class="ai-shell"><section class="ai-hero"><div><p class="ai-eyebrow">{{SCHOOL_NAME}} · 智能学生事务助手</p><h1>有校园问题，<br><em>直接问 AI 辅导员。</em></h1><p class="ai-intro">政策怎么规定？办事要准备什么？截止时间是什么时候？<br>用自然语言提问，系统会从学校已上传资料中找到依据并直接回答。</p><div class="ai-status-row"><span id="health" class="ai-pill">正在检查服务…</span><span id="coverage" class="ai-pill">正在读取知识库…</span></div></div><div class="ai-orbit" aria-hidden="true"><div class="ai-orbit-ring"></div><div class="ai-orbit-core">AI</div><p>政策检索<br>流程问答<br>连续追问</p></div></section><div class="ai-layout"><section id="consult" class="ai-chat-card" aria-labelledby="chat-title"><header class="ai-chat-head"><div><p class="ai-kicker">AI COUNSELOR</p><h2 id="chat-title">在线咨询</h2></div><button id="new-chat" class="quiet" type="button">新对话</button></header><div id="chat-log" class="ai-chat-log" aria-live="polite"><article class="ai-welcome"><div class="ai-avatar">AI</div><div><h3>你好，我是{{ASSISTANT_NAME}}</h3><p>你可以直接问学校政策、奖惩资助、学籍考试、请假销假、证明办理、就业毕业等事项。我会直接给出结论，并提供相关文档下载。</p><div class="ai-quick-questions"><button type="button" data-question="学生请假需要哪些材料和办理流程？">请假需要哪些材料？</button><button type="button" data-question="奖学金申请条件和流程是什么？">奖学金怎么申请？</button><button type="button" data-question="成绩复核怎么办理？">成绩复核流程</button><button type="button" data-question="补办学生证需要什么材料？">补办学生证</button></div></div></article></div><form id="chat-form" class="ai-composer"><label for="question" class="sr-only">输入你的问题</label><textarea id="question" rows="2" maxlength="1000" required placeholder="例如：我想申请国家励志奖学金，需要满足什么条件、准备哪些材料？"></textarea><div class="ai-composer-row"><span>回答基于已上传的现行学校资料，可连续追问</span><button id="ask" type="submit">问 AI 辅导员</button></div></form></section><aside id="knowledge" class="ai-side"><section class="ai-panel"><p class="ai-kicker">KNOWLEDGE BASE</p><h2>学校知识库</h2><p>管理员持续上传政策文件、通知和办事流程。同标题的新文件会自动替代旧版本。</p><div id="knowledge-stats" class="ai-stats"><div><strong id="document-count">—</strong><span>现行资料</span></div><div><strong id="searchable-count">—</strong><span>可问答</span></div></div></section><section class="ai-panel"><p class="ai-kicker">CAN ASK</p><h2>可以这样问</h2><ul class="ai-topics"><li>国家奖助学金需要什么条件？</li><li>转专业、休学复学怎么办理？</li><li>考试违纪如何处理？</li><li>毕业证明、成绩单在哪里办理？</li><li>宿舍调整和请假流程是什么？</li><li>就业协议遗失如何补办？</li></ul></section></aside></div></main><footer class="ai-footer"><span>{{SCHOOL_NAME}} · {{ASSISTANT_NAME}}</span><span>回答依据管理员上传资料，办事前请核对原文与适用时间。</span></footer></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f7fa">
+  <meta name="description" content="{{SCHOOL_NAME}}学生事务智能问答">
+  <meta name="school-name" content="{{SCHOOL_NAME}}">
+  <meta name="school-short-name" content="{{SCHOOL_SHORT}}">
+  <meta name="assistant-name" content="{{ASSISTANT_NAME}}">
+  <title>{{SCHOOL_SHORT}} · {{ASSISTANT_NAME}}</title>
+  <link rel="stylesheet" href="/static/chat-app.css?v=wechat-1">
+  <script src="/static/student.js?v=wechat-1" defer></script>
+</head>
+<body class="student-page">
+  <div class="chat-app">
+    <header class="chat-header">
+      <a class="brand-lockup" href="/" aria-label="{{ASSISTANT_NAME}}首页">
+        <span class="brand-mark" aria-hidden="true">广</span>
+        <span class="brand-copy"><strong>{{SCHOOL_SHORT}}</strong><small>{{ASSISTANT_NAME}}</small></span>
+      </a>
+      <div class="header-state"><span class="state-dot"></span><span id="health">正在连接</span></div>
+      <button id="new-chat" class="icon-button" type="button" aria-label="新对话" title="新对话">
+        <span aria-hidden="true">＋</span><span class="desktop-action-label">新对话</span>
+      </button>
+    </header>
+
+    <main class="chat-layout">
+      <section class="chat-column" aria-label="校园问答">
+        <div class="conversation-heading">
+          <div>
+            <p class="eyebrow">CAMPUS ASSISTANT</p>
+            <h1>校园问题，随时问</h1>
+          </div>
+          <div class="privacy-note"><span aria-hidden="true">●</span>仅根据已上传资料回答</div>
+        </div>
+
+        <div id="chat-log" class="chat-log" aria-live="polite" aria-relevant="additions text">
+          <article class="welcome-message">
+            <div class="assistant-avatar" aria-hidden="true">AI</div>
+            <div class="welcome-copy">
+              <p class="message-kicker">你好，我是{{ASSISTANT_NAME}}</p>
+              <h2>今天有什么校园问题？</h2>
+              <p>可以问学籍、奖助学金、考试、办事流程等。我会查找学校已上传的资料，并附上相关文档。</p>
+              <div class="quick-prompts" aria-label="常见问题">
+                <button type="button" data-question="奖学金申请条件和流程是什么？">奖学金怎么申请？</button>
+                <button type="button" data-question="休学创业，学校有哪些支持政策？">休学创业政策</button>
+                <button type="button" data-question="学生请假需要哪些材料和办理流程？">请假怎么办理？</button>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <form id="chat-form" class="composer">
+          <label class="visually-hidden" for="question">输入你的问题</label>
+          <textarea id="question" maxlength="1000" rows="1" placeholder="输入你的问题…" autocomplete="off"></textarea>
+          <div class="composer-footer">
+            <span>Enter 发送 · Shift + Enter 换行</span>
+            <button id="ask" type="submit" aria-label="发送问题"><span>发送</span><span aria-hidden="true">↑</span></button>
+          </div>
+        </form>
+        <p class="disclaimer">回答仅基于已收录资料；个人情况和办理结果请以学校主管部门确认为准。</p>
+      </section>
+
+      <aside class="context-column" aria-label="知识库状态">
+        <section class="context-section">
+          <p class="eyebrow">资料范围</p>
+          <h2>学校知识库</h2>
+          <p>问答依据老师上传的制度、通知和办事资料。没有查到时会明确说明。</p>
+          <div class="coverage-line"><span id="coverage-dot" class="coverage-dot"></span><span id="coverage">正在读取资料状态</span></div>
+          <div class="stat-row"><strong id="document-count">—</strong><span>份已发布资料</span></div>
+        </section>
+        <section class="context-section wechat-section">
+          <span class="wechat-symbol" aria-hidden="true">微</span>
+          <div><h2>微信内可用</h2><p>将本页面链接添加到公众号菜单，即可在微信中打开咨询。</p></div>
+        </section>
+        <a class="admin-entry" href="/admin">教师资料管理 <span aria-hidden="true">↗</span></a>
+      </aside>
+    </main>
+  </div>
+</body>
+</html>

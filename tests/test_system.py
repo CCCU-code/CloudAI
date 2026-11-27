@@ -96,7 +96,7 @@ def test_admin_and_private_boundaries(store):
         assert client.get('/api/documents/'+doc.id+'/download').status_code==401
         assert client.get('/api/competitions/'+comp.id).status_code==404
         assert client.get('/api/competitions').json()['total']==0
-        assert client.post('/api/admin/import-url',json={'url':'http://127.0.0.1'}).status_code==401
+        assert client.delete('/api/admin/documents/'+doc.id).status_code==401
         assert client.post('/api/feedback',json={'message':'测试反馈'},headers={'Origin':'https://evil.example'}).status_code==403
 
 def test_private_docs_cannot_leak_via_rag(store):

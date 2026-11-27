@@ -1,18 +1,192 @@
-const $=id=>document.getElementById(id);
-let history=[];
-const api=async(path,options={})=>{const response=await fetch(path,{credentials:'same-origin',...options});let data={};try{data=await response.json();}catch{}if(!response.ok)throw Error(data.detail||data.message||'请求失败');return data;};
-const jsonPost=body=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-function scrollBottom(){const log=$('chat-log');log.scrollTop=log.scrollHeight;}
-function setBusy(busy){$('ask').disabled=busy;$('ask').textContent=busy?'正在思考…':'问 AI 辅导员';}
-function addTurn(role,text){const article=document.createElement('article');article.className='ai-turn '+(role==='user'?'ai-turn-user':'ai-turn-assistant');const avatar=document.createElement('div');avatar.className='ai-avatar';avatar.textContent=role==='user'?'我':'AI';const body=document.createElement('div');body.className='ai-turn-body';body.textContent=text;article.append(avatar,body);$('chat-log').appendChild(article);scrollBottom();return body;}
-function addRelatedDownloads(container,result){const seen=new Map();const groups=result.answer_view?.groups||[];groups.forEach(group=>{if(group.document_id&&group.title&&!seen.has(group.document_id))seen.set(group.document_id,group.title);});(result.sources||[]).forEach(source=>{if(source.document_id&&source.title&&!seen.has(source.document_id))seen.set(source.document_id,source.title);});if(!seen.size)return;const block=document.createElement('div');block.className='ai-source-block';const heading=document.createElement('strong');heading.textContent='相关文档';block.appendChild(heading);seen.forEach((title,id)=>{const row=document.createElement('div');row.className='ai-download-row';const name=document.createElement('span');name.textContent=title;const link=document.createElement('a');link.href='/api/documents/'+encodeURIComponent(id)+'/download';link.textContent='下载';row.append(name,link);block.appendChild(row);});container.appendChild(block);}
-function renderAnswer(body,result){body.textContent='';const view=result.answer_view||{};const heading=document.createElement('h4');heading.textContent=view.label||'AI辅导员回答';body.appendChild(heading);const paragraphs=Array.isArray(view.paragraphs)&&view.paragraphs.length?view.paragraphs:[result.answer||'暂时无法回答。'];const answerText=paragraphs.join(' ');paragraphs.forEach(text=>{const p=document.createElement('p');p.textContent=text;body.appendChild(p);});if(view.context_note){const p=document.createElement('p');p.className='ai-source-meta';p.textContent=view.context_note;body.appendChild(p);}const notFound=result.mode==='insufficient_evidence'||/现有知识库没有|没有相关(?:内容|规定|资料)|未找到相关|无法回答/.test(answerText);if(!notFound)addRelatedDownloads(body,result);if(result.warnings&&result.warnings.length){const warning=document.createElement('p');warning.className='ai-warning';warning.textContent=result.warnings.join('；');body.appendChild(warning);}}
-async function ask(question){question=question.trim();if(!question||$('ask').disabled)return;$('chat-log').querySelector('.ai-welcome')?.remove();addTurn('user',question);$('question').value='';setBusy(true);const answerBody=addTurn('assistant','正在检索学校资料并整理回答…');try{const result=await api('/api/chat',jsonPost({question,history,web_search:false}));renderAnswer(answerBody,result);history=[...history,{question:result.context_question||result.resolved_question||question,document_ids:result.document_ids||[],competition_id:null}].slice(-30);}catch(error){answerBody.textContent='暂时无法回答：'+error.message;}finally{setBusy(false);scrollBottom();$('question').focus();}}
-function siteMeta(name,fallback){const node=document.querySelector(`meta[name="${name}"]`);return node?.content||fallback;}function resetChat(){if($('ask').disabled)return;history=[];$('question').value='';const log=$('chat-log');log.replaceChildren();const welcome=document.createElement('article');welcome.className='ai-welcome';const avatar=document.createElement('div');avatar.className='ai-avatar';avatar.textContent='AI';const body=document.createElement('div');const title=document.createElement('h3');title.textContent='你好，我是'+siteMeta('assistant-name','AI 辅导员');const text=document.createElement('p');text.textContent='你可以直接问学校政策、奖惩资助、学籍考试、请假销假、证明办理、就业毕业等事项。我会依据管理员上传的资料回答，并提供相关文档下载。';body.append(title,text);welcome.append(avatar,body);log.appendChild(welcome);$('question').focus();}
-$('chat-form').addEventListener('submit',event=>{event.preventDefault();ask($('question').value);});
-$('question').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('chat-form').requestSubmit();}});
-document.addEventListener('click',event=>{const button=event.target.closest('[data-question]');if(button&&!$('ask').disabled){$('question').value=button.dataset.question;$('chat-form').requestSubmit();}});
-$('new-chat').addEventListener('click',resetChat);
-api('/api/health').then(data=>{$('health').textContent=data.chat_ready?'AI辅导员在线':'模型服务待恢复';}).catch(()=>{$('health').textContent='服务状态不可用';});
-api('/api/coverage').then(data=>{$('document-count').textContent=data.published??data.documents??0;$('searchable-count').textContent=data.searchable??0;$('coverage').textContent='知识库已收录 '+(data.published??data.documents??0)+' 份现行资料';}).catch(()=>{$('coverage').textContent='知识库状态暂不可用';});
-$('question').focus();
+const $ = id => document.getElementById(id);
+const api = async (path, options = {}) => {
+  const response = await fetch(path, { credentials: 'same-origin', ...options });
+  let data = {};
+  try { data = await response.json(); } catch {}
+  if (!response.ok) throw new Error(data.detail || data.message || `请求失败（${response.status}）`);
+  return data;
+};
+const jsonPost = body => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+let history = [];
+let busy = false;
+const welcomeMessage = $('chat-log').firstElementChild.cloneNode(true);
+
+function scrollBottom() {
+  const log = $('chat-log');
+  log.scrollTop = log.scrollHeight;
+}
+
+function makeTurn(role) {
+  const article = document.createElement('article');
+  article.className = `chat-turn chat-turn-${role}`;
+  const avatar = document.createElement('span');
+  avatar.className = role === 'assistant' ? 'assistant-avatar' : 'student-avatar';
+  avatar.textContent = role === 'assistant' ? 'AI' : '我';
+  avatar.setAttribute('aria-hidden', 'true');
+  const content = document.createElement('div');
+  content.className = 'turn-content';
+  article.append(avatar, content);
+  $('chat-log').appendChild(article);
+  return content;
+}
+
+function addSources(container, result) {
+  const docs = new Map();
+  for (const group of result.answer_view?.groups || []) {
+    if (group.document_id && group.title) docs.set(group.document_id, group.title);
+  }
+  for (const source of result.sources || []) {
+    if (source.document_id && source.title) docs.set(source.document_id, source.title);
+  }
+  if (!docs.size) return;
+  const section = document.createElement('section');
+  section.className = 'source-list';
+  const title = document.createElement('h3');
+  title.textContent = '相关文档';
+  section.appendChild(title);
+  for (const [id, name] of docs) {
+    const row = document.createElement('div');
+    row.className = 'source-row';
+    const text = document.createElement('span');
+    text.textContent = name;
+    const download = document.createElement('a');
+    download.href = `/api/documents/${encodeURIComponent(id)}/download`;
+    download.textContent = '查看';
+    download.setAttribute('aria-label', `查看${name}`);
+    row.append(text, download);
+    section.appendChild(row);
+  }
+  container.appendChild(section);
+}
+
+function renderAnswer(container, result) {
+  container.replaceChildren();
+  const title = document.createElement('p');
+  title.className = 'answer-title';
+  title.textContent = 'AI 辅导员';
+  container.appendChild(title);
+
+  const view = result.answer_view || {};
+  const paragraphs = Array.isArray(view.paragraphs) && view.paragraphs.length
+    ? view.paragraphs
+    : [result.answer || '暂时无法回答。'];
+  for (const text of paragraphs) {
+    const p = document.createElement('p');
+    p.className = 'answer-paragraph';
+    p.textContent = text;
+    container.appendChild(p);
+  }
+  if (view.context_note) {
+    const note = document.createElement('p');
+    note.className = 'answer-context';
+    note.textContent = view.context_note;
+    container.appendChild(note);
+  }
+  const notFound = result.mode === 'insufficient_evidence';
+  if (!notFound) addSources(container, result);
+}
+
+function setBusy(next) {
+  busy = next;
+  $('ask').disabled = next;
+  $('ask').innerHTML = next
+    ? '<span class="send-spinner" aria-hidden="true"></span><span>处理中</span>'
+    : '<span>发送</span><span aria-hidden="true">↑</span>';
+  $('question').disabled = next;
+  $('chat-log').setAttribute('aria-busy', String(next));
+}
+
+async function ask(rawQuestion) {
+  const question = rawQuestion.trim();
+  if (!question || busy) return;
+  $('chat-log').querySelector('.welcome-message')?.remove();
+  const userTurn = makeTurn('user');
+  userTurn.textContent = question;
+  $('question').value = '';
+  $('question').style.height = 'auto';
+  const answer = makeTurn('assistant');
+  answer.classList.add('turn-pending');
+  answer.textContent = '正在查找相关资料…';
+  setBusy(true);
+  scrollBottom();
+  try {
+    const result = await api('/api/chat', jsonPost({
+      question,
+      history: history.slice(-8),
+      web_search: false,
+    }));
+    renderAnswer(answer, result);
+    history = [...history, {
+      question: result.context_question || result.resolved_question || question,
+      document_ids: result.document_ids || [],
+      competition_id: result.competition_id || null,
+    }].slice(-30);
+  } catch (error) {
+    answer.textContent = `暂时无法连接问答服务。${error.message}`;
+  } finally {
+    answer.classList.remove('turn-pending');
+    setBusy(false);
+    scrollBottom();
+    $('question').focus({ preventScroll: true });
+  }
+}
+
+function resetChat() {
+  if (busy) return;
+  history = [];
+  $('chat-log').replaceChildren(welcomeMessage.cloneNode(true));
+  $('question').value = '';
+  $('question').style.height = 'auto';
+  bindQuickPrompts();
+  $('question').focus();
+}
+
+function bindQuickPrompts() {
+  document.querySelectorAll('[data-question]').forEach(button => {
+    button.onclick = () => ask(button.dataset.question);
+  });
+}
+
+$('chat-form').addEventListener('submit', event => {
+  event.preventDefault();
+  ask($('question').value);
+});
+
+$('question').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    $('chat-form').requestSubmit();
+  }
+});
+
+$('question').addEventListener('input', () => {
+  const field = $('question');
+  field.style.height = 'auto';
+  field.style.height = `${Math.min(field.scrollHeight, 160)}px`;
+});
+
+$('new-chat').addEventListener('click', resetChat);
+bindQuickPrompts();
+
+Promise.all([
+  api('/api/health').then(data => {
+    $('health').textContent = data.chat_ready ? '服务在线' : '服务暂不可用';
+    $('health').previousElementSibling.classList.toggle('state-dot-off', !data.chat_ready);
+  }).catch(() => {
+    $('health').textContent = '连接异常';
+    $('health').previousElementSibling.classList.add('state-dot-off');
+  }),
+  api('/api/coverage').then(data => {
+    $('document-count').textContent = Number(data.published ?? data.documents ?? 0).toLocaleString('zh-CN');
+    $('coverage').textContent = '问答资料已就绪';
+    $('coverage-dot').classList.add('coverage-dot-on');
+  }).catch(() => {
+    $('coverage').textContent = '资料状态暂不可用';
+    $('coverage-dot').classList.add('coverage-dot-off');
+  }),
+]);

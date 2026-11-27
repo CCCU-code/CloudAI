@@ -1,22 +1,26 @@
 import hmac
+import hashlib
 import html
 import json
+import os
 import secrets
 import time
+import xml.etree.ElementTree as ET
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 import httpx
 from fastapi import FastAPI, Request, HTTPException, UploadFile, File, Form, Response, Depends, Query
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from .conversation import MAX_HISTORY, MAX_CONTEXT_CHARS
-from sqlalchemy import select, func
+from sqlalchemy import select, func, delete
 from .config import (ROOT, DATA, OLLAMA, CHAT_MODEL, EMBED_MODEL, LLM_MODEL, MAX_FILE,
                      SCHOOL, SCHOOL_SHORT, ASSISTANT_NAME, OFFICIAL_DOMAIN, OFFICIAL_HOME,
-                     ALLOWED_HOSTS, ALLOWED_ORIGINS)
-from .db import init_db, Session, Document, Chunk, Competition, Audit, Feedback, timestamp
+                     ALLOWED_HOSTS, ALLOWED_ORIGINS, runtime)
+from .db import (init_db, Session, Document, Chunk, ChunkContext, DocumentSection,
+                 Competition, Candidate, Audit, Feedback, timestamp)
 from .ingest import ingest_url, ingest_bytes, reparse_document, uid
 from .tools import search_competitions, get_competition_rules, get_school_policy, doc_dict, eligible
 from .direct_answer import answer_documents
@@ -27,8 +31,31 @@ sessions = {}
 login_attempts = {}
 rate_counters = {}
 password_file = ROOT / '.secrets' / 'admin-password.txt'
-if not password_file.exists():
-    password_file.write_text(secrets.token_urlsafe(24),encoding='utf-8')
+
+def initial_admin_passphrase():
+    words = ('校园', '知识库', '辅导员', '资料中心', '学生服务', '金院助手',
+             '学业支持', '智慧校园', '政策问答', '办事指南')
+    selected = secrets.SystemRandom().sample(words, 4)
+    return '-'.join(selected) + f'-{secrets.randbelow(10000):04d}'
+
+def ensure_admin_passphrase():
+    password_file.parent.mkdir(parents=True, exist_ok=True)
+    migration_marker = password_file.with_name('admin-password-initialized')
+    existing = password_file.read_text(encoding='utf-8').strip() if password_file.exists() else ''
+    is_legacy_generated = (
+        not migration_marker.exists()
+        and len(existing) == 32
+        and all(char.isascii() and (char.isalnum() or char in '-_') for char in existing)
+    )
+    if not existing or is_legacy_generated:
+        temporary = password_file.with_suffix('.tmp')
+        temporary.write_text(initial_admin_passphrase(), encoding='utf-8')
+        os.replace(temporary, password_file)
+    migration_marker.touch(exist_ok=True)
+
+ensure_admin_passphrase()
+
+WECHAT_TOKEN = os.environ.get('WECHAT_TOKEN', runtime.get('WECHAT_TOKEN', '')).strip()
 
 @asynccontextmanager
 async def lifespan(app):
@@ -76,13 +103,18 @@ def db():
 class Login(BaseModel):
     password: str = Field(max_length=200)
 
+class AdminPasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=8, max_length=128)
+
 @app.post('/api/admin/login')
 def login(body:Login,request:Request,response:Response):
     key = request.client.host if request.client else 'local'
     tries = [t for t in login_attempts.get(key,[]) if time.time()-t < 300]
     if len(tries) >= 8:
         raise HTTPException(429,'登录失败次数过多，请5分钟后重试')
-    if not hmac.compare_digest(body.password,password_file.read_text(encoding='utf-8').strip()):
+    expected_password = password_file.read_text(encoding='utf-8').strip()
+    if not hmac.compare_digest(body.password.encode('utf-8'), expected_password.encode('utf-8')):
         login_attempts[key] = tries + [time.time()]
         raise HTTPException(401,'管理员密码错误')
     token = secrets.token_urlsafe(32)
@@ -99,6 +131,23 @@ def logout(request:Request,response:Response):
 @app.get('/api/admin/session',dependencies=[Depends(admin)])
 def session_state():
     return {'ok':True}
+
+@app.post('/api/admin/password',dependencies=[Depends(admin)])
+def change_admin_password(body:AdminPasswordChange,request:Request):
+    current = password_file.read_text(encoding='utf-8').strip()
+    if not hmac.compare_digest(body.current_password.encode('utf-8'), current.encode('utf-8')):
+        raise HTTPException(401,'当前密码不正确')
+    new_password = body.new_password.strip()
+    if len(new_password) < 8:
+        raise HTTPException(422,'新密码至少需要 8 个字符')
+    temporary = password_file.with_suffix('.tmp')
+    temporary.write_text(new_password, encoding='utf-8')
+    os.replace(temporary, password_file)
+    token = request.cookies.get('campus_admin', '')
+    sessions.clear()
+    if token:
+        sessions[token] = time.time() + 28800
+    return {'ok':True,'message':'密码已更新'}
 
 @app.get('/api/health')
 def health(session=Depends(db)):
@@ -256,6 +305,97 @@ def admin_documents(q:str=Query('',max_length=100),parent_id:str|None=Query(None
     total = session.scalar(select(func.count(Document.id)).where(*conditions))
     rows = session.scalars(select(Document).where(*conditions).order_by(Document.imported_at.desc(),Document.id).offset(offset).limit(limit))
     return {'items':[doc_dict(d) for d in rows],'total':total,'offset':offset,'limit':limit}
+
+@app.delete('/api/admin/documents/{document_id}',dependencies=[Depends(admin)])
+def delete_admin_document(document_id:str,session=Depends(db)):
+    doc = session.get(Document, document_id)
+    if doc is None:
+        raise HTTPException(404,'没有这份资料')
+    raw_name = doc.raw_name
+    raw_root = (DATA / 'raw').resolve()
+    raw_path = (raw_root / raw_name).resolve()
+    remove_raw = (raw_path.parent == raw_root and session.scalar(
+        select(func.count(Document.id)).where(
+            Document.raw_name == raw_name, Document.id != document_id,
+        )) == 0)
+    chunk_ids = list(session.scalars(select(Chunk.id).where(Chunk.document_id == document_id)))
+    competition_ids = list(session.scalars(select(Competition.id).where(
+        Competition.document_id == document_id)))
+    session.add(Audit(id=uid(), action='document_deleted', entity_id=document_id,
+                      changes={'title':doc.title,'sha256':doc.sha256}))
+    if competition_ids:
+        session.execute(delete(Candidate).where(Candidate.competition_id.in_(competition_ids)))
+    if chunk_ids:
+        session.execute(delete(Candidate).where(Candidate.chunk_id.in_(chunk_ids)))
+        session.execute(delete(ChunkContext).where(ChunkContext.chunk_id.in_(chunk_ids)))
+        session.execute(delete(Chunk).where(Chunk.id.in_(chunk_ids)))
+    session.execute(delete(Competition).where(Competition.document_id == document_id))
+    session.execute(delete(DocumentSection).where(DocumentSection.document_id == document_id))
+    session.delete(doc)
+    session.commit()
+    if remove_raw:
+        try:
+            raw_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return {'ok':True,'document_id':document_id,'message':'资料已删除'}
+
+@app.get('/api/admin/wechat/status',dependencies=[Depends(admin)])
+def admin_wechat_status(request:Request):
+    base = str(request.base_url).rstrip('/')
+    return {'enabled':bool(WECHAT_TOKEN),
+            'callback_url':base + '/api/wechat/callback',
+            'h5_url':base + '/',
+            'mode':'明文模式；需在公众号后台配置服务器地址、Token 并启用 HTTPS'}
+
+def _wechat_signature_matches(signature, timestamp_value, nonce):
+    if not WECHAT_TOKEN or not signature or not timestamp_value or not nonce:
+        return False
+    expected = hashlib.sha1(''.join(sorted(
+        (WECHAT_TOKEN, timestamp_value, nonce))).encode('utf-8')).hexdigest()
+    return hmac.compare_digest(expected, signature)
+
+@app.get('/api/wechat/callback')
+def verify_wechat_callback(signature:str='',timestamp_value:str=Query('',alias='timestamp'),
+                            nonce:str='',echostr:str=''):
+    if not WECHAT_TOKEN:
+        raise HTTPException(503,'公众号回调尚未配置 Token')
+    if not _wechat_signature_matches(signature,timestamp_value,nonce):
+        raise HTTPException(403,'公众号签名校验失败')
+    return PlainTextResponse(echostr)
+
+@app.post('/api/wechat/callback')
+async def receive_wechat_message(request:Request):
+    if not WECHAT_TOKEN:
+        raise HTTPException(503,'公众号回调尚未配置 Token')
+    query = request.query_params
+    if not _wechat_signature_matches(query.get('signature',''),
+                                     query.get('timestamp',''),query.get('nonce','')):
+        raise HTTPException(403,'公众号签名校验失败')
+    body = await request.body()
+    if len(body) > 64 * 1024:
+        raise HTTPException(413,'公众号消息超过大小限制')
+    try:
+        message = ET.fromstring(body)
+    except ET.ParseError:
+        raise HTTPException(400,'公众号消息格式不正确')
+    values = {node.tag:node.text or '' for node in message}
+    sender, recipient = values.get('FromUserName',''), values.get('ToUserName','')
+    content = values.get('Content','').strip()
+    if values.get('MsgType') != 'text' or not content:
+        reply = '目前支持文字提问，请发送你的校园问题。'
+    else:
+        with Session() as session:
+            result = answer_documents(session, content)
+        reply = result.get('answer') or '暂时无法回答，请稍后再试。'
+    response_xml = ET.Element('xml')
+    for tag, value in (
+        ('ToUserName',sender),('FromUserName',recipient),
+        ('CreateTime',str(int(time.time()))),('MsgType','text'),('Content',reply),
+    ):
+        ET.SubElement(response_xml,tag).text = value
+    return Response(ET.tostring(response_xml,encoding='utf-8'),
+                    media_type='application/xml; charset=utf-8')
 
 @app.post('/api/admin/upload',dependencies=[Depends(admin)])
 def upload(file:UploadFile=File(...),session=Depends(db)):

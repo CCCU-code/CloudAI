@@ -1,1 +1,109 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{SCHOOL_SHORT}} · 管理员资料管理</title><link rel="stylesheet" href="/static/style.css"><script src="/static/admin.js?v=word1" defer></script></head><body><header class="topbar"><a class="brand" href="/">{{SCHOOL_SHORT}}<span>管理员资料上传</span></a><nav><a href="/">学生问答页面</a></nav></header><main><section id="login-box" class="login-box"><h1>管理员登录</h1><p>登录后上传原始 Word（.docx）或 PDF。Word 表格结构更稳定，推荐优先使用原生 .docx。文件会自动解析、建立索引并立即供学生问答。</p><form id="login-form"><label>管理员密码<input id="password" type="password" autocomplete="current-password" required></label><button type="submit">登录管理</button><p id="login-status" class="error" aria-live="polite"></p></form></section><div id="workspace" class="admin-layout hidden"><div class="admin-toolbar"><h1>资料管理</h1><button id="refresh" class="quiet" type="button">刷新</button><button id="logout" class="quiet" type="button">退出登录</button></div><p id="admin-status" aria-live="polite"></p><div class="admin-grid"><section class="admin-panel"><h2>上传 PDF / Word</h2><form id="upload-form"><label>选择一个或多个 Word / PDF<input id="files" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,application/pdf" multiple required></label><button type="submit">自动解析并上线</button></form><p class="small">推荐上传原始 .docx，系统会按 Word 表格行列保留表头和值。PDF 也继续支持，但复杂表格的准确率通常低于原生 Word。</p></section><section class="admin-panel"><h2>处理规则</h2><p>上传即生效，不再经过待审核、人工发布或撤回流程。</p><p class="small">如果解析失败，资料会保留原文件并显示错误；可点击“重新解析”再试。PDF 扫描件会使用本机 OCR；旧版 .doc 请先另存为 .docx。</p></section></div><section class="admin-panel admin-wide"><h2>已上传资料</h2><label>按标题搜索<input id="document-search" type="search" maxlength="100" placeholder="输入资料标题"></label><p id="document-count" aria-live="polite"></p><div id="documents"></div><button id="more-documents" class="quiet" type="button">再加载 50 份</button></section></div></main></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f6f8">
+  <title>{{SCHOOL_SHORT}} · 资料管理</title>
+  <link rel="stylesheet" href="/static/admin-console.css?v=wechat-2">
+  <script src="/static/admin.js?v=wechat-2" defer></script>
+</head>
+<body class="admin-page">
+  <header class="admin-header">
+    <a class="admin-brand" href="/"><span class="admin-brand-mark">广</span><span><strong>{{SCHOOL_SHORT}}</strong><small>知识库管理</small></span></a>
+    <div class="admin-header-actions">
+      <a class="student-preview" href="/" target="_blank" rel="noopener">打开学生端 <span aria-hidden="true">↗</span></a>
+      <button id="logout" class="button button-quiet hidden" type="button">退出</button>
+    </div>
+  </header>
+
+  <main class="admin-main">
+    <section id="login-box" class="login-screen">
+      <div class="login-brand-icon" aria-hidden="true">广</div>
+      <p class="eyebrow">TEACHER CONSOLE</p>
+      <h1>资料管理</h1>
+      <p class="login-intro">登录后上传和维护学生问答资料。</p>
+      <form id="login-form" class="login-form">
+        <label for="password">管理员密码</label>
+        <div class="password-field"><input id="password" type="password" autocomplete="current-password" required><button id="toggle-password" type="button" aria-label="显示密码">显示</button></div>
+        <button class="button button-primary button-wide" type="submit">登录</button>
+        <p id="login-status" class="form-status" aria-live="polite"></p>
+      </form>
+      <p class="initial-password-note">首次登录口令保存在服务器项目目录的 <code>.secrets/admin-password.txt</code>，登录后可设置自己的密码。</p>
+    </section>
+
+    <section id="workspace" class="workspace hidden">
+      <div class="page-heading">
+        <div><p class="eyebrow">KNOWLEDGE BASE</p><h1>资料工作台</h1><p>拖入文件即可解析并供学生查询。</p></div>
+        <button id="refresh" class="button button-quiet" type="button"><span aria-hidden="true">↻</span> 刷新</button>
+      </div>
+
+      <div class="summary-strip">
+        <div><span class="summary-label">资料总数</span><strong id="total-documents">—</strong></div>
+        <div><span class="summary-label">学生可查询</span><strong id="ready-documents">—</strong></div>
+        <div class="summary-service"><span id="service-dot" class="service-dot"></span><span id="service-status">正在检查服务</span></div>
+      </div>
+
+      <section class="upload-section" aria-labelledby="upload-heading">
+        <div class="section-heading"><div><p class="eyebrow">ADD FILES</p><h2 id="upload-heading">上传资料</h2></div><span class="file-limit">PDF / DOCX · 单个不超过 20 MB</span></div>
+        <form id="upload-form">
+          <label id="drop-zone" class="drop-zone" for="files">
+            <span class="upload-icon" aria-hidden="true">↑</span>
+            <strong>拖放文件到这里，或点击选择</strong>
+            <span>上传后自动解析，完成后立即进入学生问答</span>
+            <input id="files" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple>
+          </label>
+          <div id="upload-queue" class="upload-queue hidden" aria-live="polite"></div>
+          <div class="upload-footer"><span>支持批量上传 PDF 和 Word 文档（.docx）</span><button id="upload-submit" class="button button-primary" type="submit" disabled>开始解析</button></div>
+        </form>
+      </section>
+
+      <section class="documents-section" aria-labelledby="documents-heading">
+        <div class="section-heading documents-heading">
+          <div><p class="eyebrow">LIBRARY</p><h2 id="documents-heading">已上传资料</h2></div>
+          <span id="document-count" class="document-count" aria-live="polite"></span>
+        </div>
+        <div class="list-tools"><label class="search-field"><span aria-hidden="true">⌕</span><input id="document-search" type="search" maxlength="100" placeholder="搜索文件标题"></label></div>
+        <p id="admin-status" class="admin-status" aria-live="polite"></p>
+        <div id="documents" class="document-list"></div>
+        <button id="more-documents" class="button button-quiet button-more" type="button">加载更多</button>
+      </section>
+
+      <details class="settings-section">
+        <summary>账号与公众号接入</summary>
+        <div class="settings-grid">
+          <section class="settings-block">
+            <h3>修改管理员密码</h3>
+            <form id="password-form">
+              <label for="current-password">当前密码</label><input id="current-password" type="password" autocomplete="current-password" required>
+              <label for="new-password">新密码</label><input id="new-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+              <label for="confirm-password">再次输入新密码</label><input id="confirm-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+              <p class="field-hint">可使用中文、数字或符号，至少 8 个字符。</p>
+              <button class="button button-secondary" type="submit">保存新密码</button>
+              <p id="password-status" class="form-status" aria-live="polite"></p>
+            </form>
+          </section>
+          <section class="settings-block">
+            <h3>微信公众号</h3>
+            <p class="field-hint">公众号菜单可直接链接到学生问答 H5。服务器回调支持文字消息，需在公众号平台配置 HTTPS 地址和 Token。</p>
+            <div class="wechat-link-row"><span>学生问答页面</span><button id="copy-h5" class="text-button" type="button">复制链接</button></div>
+            <code id="h5-url" class="url-value">读取中…</code>
+            <div class="wechat-link-row"><span>消息回调状态</span><span id="wechat-status" class="status-pill">读取中</span></div>
+            <code id="callback-url" class="url-value">读取中…</code>
+            <p id="wechat-hint" class="field-hint"></p>
+          </section>
+        </div>
+      </details>
+      <footer class="admin-footer">资料上传后自动解析；删除资料后将从学生问答中移除。</footer>
+    </section>
+  </main>
+
+  <dialog id="delete-dialog" class="confirm-dialog">
+    <form method="dialog">
+      <p class="eyebrow">REMOVE FILE</p><h2>删除这份资料？</h2>
+      <p id="delete-title"></p><p class="dialog-warning">删除后，学生将无法再从该资料中检索答案。</p>
+      <div class="dialog-actions"><button class="button button-quiet" value="cancel">取消</button><button id="confirm-delete" class="button button-danger" value="confirm">删除资料</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

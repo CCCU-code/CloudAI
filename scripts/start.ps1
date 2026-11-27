@@ -43,4 +43,4 @@ $service.Id | Set-Content "$projectRoot\reports\server.pid"
 Start-Sleep -Seconds 2
 $health = Invoke-RestMethod 'http://127.0.0.1:8008/api/health' -TimeoutSec 5
 Write-Output ('启动成功：http://127.0.0.1:8008；数据库：' + $health.database)
-Write-Output '管理员：http://127.0.0.1:8008/admin；密码在 .secrets/admin-password.txt，勿发送到聊天。'
+Write-Output '资料管理：http://127.0.0.1:8008/admin；首次口令在 .secrets/admin-password.txt，登录后可设置为自己的密码。'

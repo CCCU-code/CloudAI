@@ -91,7 +91,7 @@ python scripts/index_school_knowledge.py --limit 2000 --batch-size 4
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8008
 ```
 
-打开 `http://127.0.0.1:8008`。首次启动为空库，需自行导入公开资料；管理端随机口令首次生成于 `.secrets/admin-password.txt`，仅在本机读取。导入资料后应执行 `python scripts/index_bm25.py` 重建 BM25 索引。向量语义检索需准备 `qwen3-embedding:0.6b` 并反复运行 `index_school_knowledge.py`，直到报告显示全部任务完成；未完成的部分会明确提示覆盖范围，不能宣称全库已完成向量化。
+打开 `http://127.0.0.1:8008`。教师资料管理位于 `/admin`，首次中文随机口令生成于 `.secrets/admin-password.txt`；登录后可自行设置新密码。管理台支持拖放上传、查询、重新解析、下载和删除资料。微信公众平台可将学生端 HTTPS 地址配置为自定义菜单网页；服务器文字消息回调地址为 `/api/wechat/callback`，部署时设置环境变量 `WECHAT_TOKEN` 并在公众号后台配置同一 Token。微信接入部署说明见 [`docs/WECHAT_DEPLOYMENT.md`](docs/WECHAT_DEPLOYMENT.md)。导入资料后应执行 `python scripts/index_bm25.py` 重建 BM25 索引。向量语义检索需准备 `qwen3-embedding:0.6b` 并反复运行 `index_school_knowledge.py`，直到报告显示全部任务完成；未完成的部分会明确提示覆盖范围，不能宣称全库已完成向量化。
 
 | 环境变量 | 作用 |
 |---|---|
