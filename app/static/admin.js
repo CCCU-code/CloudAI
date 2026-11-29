@@ -169,14 +169,23 @@ $('upload-form').addEventListener('submit', async event => {
   const results = [];
   for (let index = 0; index < selectedFiles.length; index += 1) {
     const file = selectedFiles[index];
-    statusNodes[index].textContent = '正在解析';
+    const startedAt = Date.now();
+    statusNodes[index].textContent = '正在解析 PDF · 0:00';
+    const progressTimer = window.setInterval(() => {
+      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+      const minutes = Math.floor(elapsed / 60);
+      const seconds = String(elapsed % 60).padStart(2, '0');
+      statusNodes[index].textContent = `正在解析 PDF 与生成向量 · ${minutes}:${seconds}`;
+    }, 1000);
     const form = new FormData();
     form.append('file', file);
     try {
       const result = await api('/api/admin/upload', { method: 'POST', body: form });
+      window.clearInterval(progressTimer);
       statusNodes[index].textContent = `完成 · ${result.chunks || 0} 个片段`;
       results.push({ ok: true, title: file.name });
     } catch (error) {
+      window.clearInterval(progressTimer);
       statusNodes[index].textContent = '失败';
       statusNodes[index].classList.add('failed');
       results.push({ ok: false, title: file.name, message: error.message });

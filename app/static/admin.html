@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f3f6f8">
   <title>{{SCHOOL_SHORT}} · 资料管理</title>
   <link rel="stylesheet" href="/static/admin-console.css?v=wechat-2">
-  <script src="/static/admin.js?v=wechat-2" defer></script>
+  <script src="/static/admin.js?v=wechat-3" defer></script>
 </head>
 <body class="admin-page">
   <header class="admin-header">
@@ -50,7 +50,7 @@
           <label id="drop-zone" class="drop-zone" for="files">
             <span class="upload-icon" aria-hidden="true">↑</span>
             <strong>拖放文件到这里，或点击选择</strong>
-            <span>上传后自动解析，完成后立即进入学生问答</span>
+            <span>上传后按 PDF 规范解析、切片并生成向量；长文档可能需要几分钟，请保持页面打开</span>
             <input id="files" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple>
           </label>
           <div id="upload-queue" class="upload-queue hidden" aria-live="polite"></div>

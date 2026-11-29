@@ -12,7 +12,7 @@ runtime_file = ROOT / '.secrets/runtime.json'
 runtime = json.loads(runtime_file.read_text(encoding='utf-8')) if runtime_file.exists() else {}
 DATABASE_URL = os.environ.get('DATABASE_URL', runtime.get('DATABASE_URL', f'sqlite:///{(DATA / "campus.db").as_posix()}'))
 OLLAMA = os.environ.get('OLLAMA_URL', 'http://127.0.0.1:11434')
-CHAT_MODEL = os.environ.get('CHAT_MODEL', runtime.get('CHAT_MODEL', 'qwen3:8b'))
+CHAT_MODEL = os.environ.get('CHAT_MODEL', runtime.get('CHAT_MODEL', 'qwen3:1.7b'))
 EMBED_MODEL = os.environ.get('EMBED_MODEL', runtime.get('EMBED_MODEL', 'qwen3-embedding:0.6b'))
 LLM_API_BASE = os.environ.get('LLM_API_BASE', runtime.get('LLM_API_BASE', 'https://api.deepseek.com')).rstrip('/')
 LLM_API_KEY = os.environ.get('LLM_API_KEY', os.environ.get('DEEPSEEK_API_KEY', runtime.get('LLM_API_KEY', '')))

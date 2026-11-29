@@ -35,7 +35,7 @@ def ask():
 def unload_model(client):
     """Unload changes model residency, so it also requires compute admission."""
     with inference_gate(OLLAMA, workload='inference') as call:
-        response = client.post(OLLAMA + '/api/generate', json={'model': 'qwen3:8b', 'keep_alive': 0})
+        response = client.post(OLLAMA + '/api/generate', json={'model': 'qwen3:1.7b', 'keep_alive': 0})
         response.read()
         call.mark_completed()
     response.raise_for_status()
@@ -47,7 +47,7 @@ def stream_model_timing(client, label):
     lines = []
     with inference_gate(OLLAMA, workload='chat') as call:
         with client.stream('POST', OLLAMA + '/api/chat', json={
-            'model': 'qwen3:8b',
+            'model': 'qwen3:1.7b',
             'messages': [{'role': 'user', 'content': '只回答：本地模型连接正常'}],
             'think': False, 'stream': True, 'keep_alive': '5m',
             'options': {'num_ctx': 4096, 'num_predict': 40, 'temperature': 0},

@@ -84,7 +84,7 @@ PDF 解析、切片、索引和问答的统一流程见 [`docs/PDF_PIPELINE.md`]
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-ollama pull qwen3:8b
+ollama pull qwen3:1.7b
 python scripts/index_bm25.py
 ollama pull qwen3-embedding:0.6b
 python scripts/index_school_knowledge.py --limit 2000 --batch-size 4
@@ -105,6 +105,28 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8008
 | `CAMPUS_RERANK_API_BASE` / `CAMPUS_RERANK_MODEL` | 可选独立重排服务；不配置时使用当前对话模型做有界打分 |
 | `CAMPUS_RERANK_WEIGHT` | 重排分数融合权重，默认 `0.7` |
 | `CAMPUS_RERANK_MIN_SCORE` | 相关性最低阈值，默认 `0.1`；全低分时返回资料不足 |
+
+## 无 GPU 服务器模式
+
+如果部署到没有 GPU、内存约 8GB 的 Linux 服务器，使用本目录新增的云端启动流程：服务器运行网站、数据库、PDF 解析、BM25 和 Ollama 向量检索，DeepSeek 云端只负责最终回答，不要求下载本地 8B 聊天模型。
+
+```bash
+bash scripts/install-cloud.sh
+bash scripts/configure-cloud-model.sh --model deepseek-chat
+ollama pull qwen3-embedding:0.6b
+export CAMPUS_ALLOWED_HOSTS="你的正式域名,127.0.0.1,localhost"
+export CAMPUS_ALLOWED_ORIGINS="https://你的正式域名"
+bash scripts/start-cloud.sh
+```
+
+完整步骤见 [`docs/CLOUD_SERVER_DEPLOYMENT.md`](docs/CLOUD_SERVER_DEPLOYMENT.md)。原有 PDF 解析、切片、检索、证据校验和数据库处理逻辑不变。
+
+资料上传完成后，仍按原流程发布派生索引：
+
+```bash
+.venv/bin/python scripts/index_bm25.py
+.venv/bin/python scripts/index_school_knowledge.py --limit 2000 --batch-size 8 --dimensions 1024 --keep-alive 10m --retry-failed
+```
 
 ## 验证、数据范围与项目状态
 
