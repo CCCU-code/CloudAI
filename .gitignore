@@ -29,3 +29,5 @@
 
 data/
 data-local-test/
+
+*.tar.gz
